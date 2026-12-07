@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Circle, Trash2 } from "lucide-react";
+import { Check, Circle, Pencil, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { formatBRL, parseBRLToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { EditTransactionSheet, type EditCategory } from "@/components/edit-transaction";
 import type { MonthTx } from "@/server/month";
 import {
   deleteTransactionAction,
@@ -16,12 +17,13 @@ import {
 
 const METHOD_LABEL = { PIX: "Pix", DEBIT: "Débito", CREDIT_CARD: "Cartão", CASH: "Dinheiro" } as const;
 
-export function TransactionRow({ tx }: { tx: MonthTx }) {
+export function TransactionRow({ tx, categories }: { tx: MonthTx; categories: EditCategory[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
+  const [sheet, setSheet] = useState(false);
 
   const isTithe = tx.budgetGroup === "TITHE";
   const isIncome = tx.type === "INCOME";
@@ -88,6 +90,11 @@ export function TransactionRow({ tx }: { tx: MonthTx }) {
           {isIncome ? "+" : "−"} {formatBRL(tx.amountCents)}
         </p>
         {!isTithe && (
+          <button type="button" aria-label="Editar lançamento" className="mr-2 mt-1 text-muted-foreground hover:text-primary" onClick={() => setSheet(true)}>
+            <Pencil className="h-4 w-4" />
+          </button>
+        )}
+        {!isTithe && (
           <button
             type="button"
             aria-label="Excluir lançamento"
@@ -100,6 +107,7 @@ export function TransactionRow({ tx }: { tx: MonthTx }) {
           </button>
         )}
       </div>
+      {sheet && <EditTransactionSheet tx={tx} categories={categories} onClose={() => setSheet(false)} />}
     </li>
   );
 }

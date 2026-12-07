@@ -42,12 +42,22 @@ export function LoginForm() {
     });
     setLoading(false);
     if (error) return setError(error.message);
-    if (data.session) {
-      router.replace("/");
-      router.refresh();
-    } else {
-      setInfo("Conta criada. Confirme o e-mail para entrar.");
+
+    // E-mail já cadastrado (com confirmação ligada o Supabase devolve um usuário sem identidades).
+    if (data.user && data.user.identities && data.user.identities.length === 0) {
+      return setError("Este e-mail já está cadastrado. Entre com a sua senha.");
     }
+
+    // A conta foi criada: encerra a sessão aberta automaticamente e leva o usuário ao login.
+    if (data.session) await supabase.auth.signOut();
+    setPassword("");
+    setShowPassword(false);
+    setMode("signin");
+    setInfo(
+      data.session
+        ? "Conta criada com sucesso! Agora entre com o seu e-mail e a sua senha."
+        : "Conta criada com sucesso! Confirme o seu e-mail pelo link que enviamos e depois entre com a sua senha.",
+    );
   }
 
   async function onGoogle() {
@@ -104,7 +114,11 @@ export function LoginForm() {
             </div>
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
-          {info && <p className="text-sm text-primary">{info}</p>}
+          {info && (
+            <p role="status" className="rounded-md border border-primary/30 bg-primary/10 p-3 text-sm font-medium text-primary">
+              {info}
+            </p>
+          )}
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Aguarde..." : mode === "signin" ? "Entrar" : "Criar conta"}
           </Button>

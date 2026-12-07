@@ -54,6 +54,6 @@ export async function getCategories(userId: string) {
   return prisma.category.findMany({
     where: { userId },
     orderBy: [{ defaultBudgetGroup: "asc" }, { name: "asc" }],
-    select: { id: true, name: true, defaultBudgetGroup: true },
+    select: { id: true, name: true, defaultBudgetGroup: true, monthlyLimitCents: true, strictLimit: true },
   });
 }

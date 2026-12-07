@@ -230,3 +230,23 @@ export function calculateEmergencyReserve(params: {
   const cap = pctOf(params.allocableBaseCents, GOALS_PCT);
   return { targetCents, suggestedMonthlyCents: Math.min(planned, cap) };
 }
+
+// ---------------------------------------------------------------------------
+// RN09 — Teto individual por categoria
+// ---------------------------------------------------------------------------
+
+export interface CeilingCheck {
+  /** Sobra do teto depois do novo gasto; null quando a categoria não tem teto. */
+  remainingCents: number | null;
+  exceeds: boolean;
+}
+
+export function checkCategoryCeiling(params: {
+  limitCents: number | null;
+  spentCents: number;
+  newCents: number;
+}): CeilingCheck {
+  if (params.limitCents === null) return { remainingCents: null, exceeds: false };
+  const remainingCents = params.limitCents - params.spentCents - params.newCents;
+  return { remainingCents, exceeds: remainingCents < 0 };
+}

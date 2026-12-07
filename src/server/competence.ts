@@ -1,8 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { fromDbDate, toDbDate } from "@/lib/competence";
+import { currentCompetence, fromDbDate, toDbDate } from "@/lib/competence";
 import { planTitheSync, projectRecurring } from "@/lib/engines/projection-engine";
 import type { RuleInput, TxDraft } from "@/lib/engines/types";
+import { refreshEmergencyReserve } from "@/server/reserve";
 
 type Db = Prisma.TransactionClient;
 
@@ -78,5 +79,6 @@ export async function ensureCompetence(userId: string, competence: string) {
     }
 
     await syncTithe(db, userId, competence);
+    if (competence === currentCompetence()) await refreshEmergencyReserve(db, userId, competence);
   });
 }

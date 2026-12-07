@@ -12,7 +12,7 @@ import {
 import { formatBRL } from "@/lib/money";
 import { requireUserId } from "@/server/auth";
 import { ensureCompetence } from "@/server/competence";
-import { getMonthTransactions } from "@/server/month";
+import { getCategories, getMonthTransactions } from "@/server/month";
 
 const GROUP_LABEL = { NEEDS: "Necessidades", LIFESTYLE: "Estilo de vida", GOALS: "Objetivos" } as const;
 const GROUP_COLOR = { NEEDS: "#0ea5e9", LIFESTYLE: "#f59e0b", GOALS: "#10b981" } as const;
@@ -45,6 +45,15 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const summary = summarizeMonth(txs);
   const allocation = computeAllocation(txs.filter((t) => t.type === "INCOME"));
   const usage = groupUsage(txs, allocation);
+  const categoryUsage = (await getCategories(userId))
+    .filter((c) => c.monthlyLimitCents !== null)
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      strict: c.strictLimit,
+      limitCents: c.monthlyLimitCents as number,
+      usedCents: txs.filter((t) => t.type === "EXPENSE" && t.categoryId === c.id).reduce((a, t) => a + t.amountCents, 0),
+    }));
   const caixaExtra = extraCashAvailableCents(txs);
   const empty = txs.length === 0;
 
@@ -126,6 +135,32 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           })}
         </CardContent>
       </Card>
+
+      {categoryUsage.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-base">Tetos por categoria</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            {categoryUsage.map((c) => {
+              const pct = Math.min(100, Math.round((c.usedCents / c.limitCents) * 100));
+              const over = c.usedCents > c.limitCents;
+              const near = !over && pct >= 80;
+              return (
+                <div key={c.id} className="space-y-1">
+                  <div className="flex justify-between text-sm">
+                    <span>{c.name}{c.strict && " · rígido"}</span>
+                    <span className={over ? "font-medium text-destructive" : "text-muted-foreground"}>
+                      {formatBRL(c.usedCents)} de {formatBRL(c.limitCents)}
+                    </span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: over ? "#dc2626" : near ? "#f59e0b" : "#0f8a5f" }} />
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       {reserve && (
         <Card>

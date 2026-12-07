@@ -1,12 +1,12 @@
 import { MonthNav } from "@/components/month-nav";
-import { TransactionRow } from "@/components/transaction-row";
+import { ExtratoList } from "@/components/extrato-list";
 import { Card, CardContent } from "@/components/ui/card";
 import { currentCompetence, isValidCompetence } from "@/lib/competence";
 import { summarizeMonth } from "@/lib/engines/budget-engine";
 import { formatBRL } from "@/lib/money";
 import { requireUserId } from "@/server/auth";
 import { ensureCompetence } from "@/server/competence";
-import { getMonthTransactions } from "@/server/month";
+import { getCategories, getMonthTransactions } from "@/server/month";
 
 export default async function TransacoesPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
   const { m } = await searchParams;
@@ -15,6 +15,7 @@ export default async function TransacoesPage({ searchParams }: { searchParams: P
 
   await ensureCompetence(userId, competence);
   const txs = await getMonthTransactions(userId, competence);
+  const categories = await getCategories(userId);
   const s = summarizeMonth(txs);
 
   return (
@@ -32,17 +33,7 @@ export default async function TransacoesPage({ searchParams }: { searchParams: P
 
       <Card>
         <CardContent className="p-4">
-          {txs.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              Nenhum lançamento neste mês. Toque no botão + para registrar.
-            </p>
-          ) : (
-            <ul className="divide-y">
-              {txs.map((tx) => (
-                <TransactionRow key={tx.id} tx={tx} />
-              ))}
-            </ul>
-          )}
+          <ExtratoList txs={txs} categories={categories} />
         </CardContent>
       </Card>
     </div>
