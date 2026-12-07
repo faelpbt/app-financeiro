@@ -1,0 +1,59 @@
+import { prisma } from "@/lib/db";
+import { fromDbDate } from "@/lib/competence";
+
+export interface MonthTx {
+  id: string;
+  title: string;
+  amountCents: number;
+  type: "INCOME" | "EXPENSE";
+  budgetGroup: "TITHE" | "NEEDS" | "LIFESTYLE" | "GOALS";
+  paymentMethod: "PIX" | "DEBIT" | "CREDIT_CARD" | "CASH";
+  status: "PENDING" | "PAID";
+  incomeSource: "FIXED_SALARY" | "EXTRA_INCOME" | null;
+  incideDizimo: boolean;
+  incideAlocacao: boolean;
+  isManualOverride: boolean;
+  goalId: string | null;
+  debtId: string | null;
+  fundedByTransactionId: string | null;
+  recurringRuleId: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  dueDate: string;
+}
+
+export async function getMonthTransactions(userId: string, competence: string): Promise<MonthTx[]> {
+  const rows = await prisma.transaction.findMany({
+    where: { userId, competence },
+    include: { category: { select: { name: true } } },
+    orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    amountCents: r.amountCents,
+    type: r.type,
+    budgetGroup: r.budgetGroup,
+    paymentMethod: r.paymentMethod,
+    status: r.status,
+    incomeSource: r.incomeSource,
+    incideDizimo: r.incideDizimo,
+    incideAlocacao: r.incideAlocacao,
+    isManualOverride: r.isManualOverride,
+    goalId: r.goalId,
+    debtId: r.debtId,
+    fundedByTransactionId: r.fundedByTransactionId,
+    recurringRuleId: r.recurringRuleId,
+    categoryId: r.categoryId,
+    categoryName: r.category?.name ?? null,
+    dueDate: fromDbDate(r.dueDate),
+  }));
+}
+
+export async function getCategories(userId: string) {
+  return prisma.category.findMany({
+    where: { userId },
+    orderBy: [{ defaultBudgetGroup: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, defaultBudgetGroup: true },
+  });
+}

@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+.vercel
+coverage
+supabase/.temp
+supabase/.branches
+
+# Documento de requisitos fica fora do repositório
+*.docx

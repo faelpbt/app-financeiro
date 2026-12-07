@@ -1,0 +1,218 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { todayBelem } from "@/lib/competence";
+import { parseBRLToCents } from "@/lib/money";
+import { cn } from "@/lib/utils";
+import { createTransactionAction } from "@/server/transactions";
+
+export interface CategoryOption {
+  id: string;
+  name: string;
+  defaultBudgetGroup: "TITHE" | "NEEDS" | "LIFESTYLE" | "GOALS";
+}
+
+const METHODS = [
+  { value: "PIX", label: "Pix" },
+  { value: "DEBIT", label: "Débito" },
+  { value: "CASH", label: "Dinheiro" },
+] as const;
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "rounded-full border px-3 py-1.5 text-sm transition-colors",
+        active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Botão flutuante (FAB) + lançamento rápido: valor, categoria e pagamento (RF03). */
+export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  const [type, setType] = useState<"EXPENSE" | "INCOME">("EXPENSE");
+  const [amount, setAmount] = useState("");
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [method, setMethod] = useState<"PIX" | "DEBIT" | "CASH">("PIX");
+  const [source, setSource] = useState<"FIXED_SALARY" | "EXTRA_INCOME">("EXTRA_INCOME");
+  const [showMore, setShowMore] = useState(false);
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState("");
+  const [paid, setPaid] = useState(true);
+  const [incideDizimo, setIncideDizimo] = useState(true);
+
+  const expenseCategories = categories.filter((c) => c.defaultBudgetGroup !== "TITHE");
+
+  function openSheet() {
+    setError(null);
+    setDate(todayBelem());
+    setOpen(true);
+  }
+
+  function reset() {
+    setAmount("");
+    setCategoryId(null);
+    setTitle("");
+    setPaid(true);
+    setShowMore(false);
+  }
+
+  function save() {
+    setError(null);
+    const amountCents = parseBRLToCents(amount);
+    if (!amountCents || amountCents <= 0) return setError("Informe o valor.");
+    const categoryName = expenseCategories.find((c) => c.id === categoryId)?.name;
+    const finalTitle =
+      title.trim() ||
+      (type === "INCOME" ? (source === "FIXED_SALARY" ? "Salário" : "Renda extra") : (categoryName ?? "Despesa"));
+
+    startTransition(async () => {
+      const result = await createTransactionAction({
+        type,
+        title: finalTitle,
+        amountCents,
+        categoryId: type === "EXPENSE" ? categoryId : null,
+        paymentMethod: method,
+        dueDate: date || todayBelem(),
+        paid,
+        incomeSource: type === "INCOME" ? source : undefined,
+        incideDizimo: type === "INCOME" ? incideDizimo : undefined,
+      });
+      if (!result.ok) return setError(result.error);
+      reset();
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={openSheet}
+        aria-label="Novo lançamento"
+        className="fixed bottom-20 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg hover:bg-primary/90 md:bottom-8 md:right-8"
+      >
+        <Plus className="h-6 w-6" />
+      </button>
+
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center" onClick={() => setOpen(false)}>
+          <div
+            className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl bg-card p-5 md:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex gap-2">
+                <Chip active={type === "EXPENSE"} onClick={() => setType("EXPENSE")}>Despesa</Chip>
+                <Chip active={type === "INCOME"} onClick={() => setType("INCOME")}>Receita</Chip>
+              </div>
+              <button type="button" onClick={() => setOpen(false)} aria-label="Fechar" className="rounded-md p-1 hover:bg-accent">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="qa-amount">Valor</Label>
+              <Input
+                id="qa-amount"
+                autoFocus
+                inputMode="decimal"
+                placeholder="0,00"
+                className="h-12 text-lg"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </div>
+
+            {type === "EXPENSE" ? (
+              <div className="space-y-1.5">
+                <Label>Categoria</Label>
+                <div className="flex flex-wrap gap-2">
+                  {expenseCategories.map((c) => (
+                    <Chip key={c.id} active={categoryId === c.id} onClick={() => setCategoryId(categoryId === c.id ? null : c.id)}>
+                      {c.name}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label>Origem</Label>
+                <div className="flex gap-2">
+                  <Chip active={source === "FIXED_SALARY"} onClick={() => setSource("FIXED_SALARY")}>Salário</Chip>
+                  <Chip active={source === "EXTRA_INCOME"} onClick={() => setSource("EXTRA_INCOME")}>Renda extra</Chip>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label>{type === "EXPENSE" ? "Pagamento" : "Recebido por"}</Label>
+              <div className="flex gap-2">
+                {METHODS.map((m) => (
+                  <Chip key={m.value} active={method === m.value} onClick={() => setMethod(m.value)}>
+                    {m.label}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <button type="button" className="text-sm text-muted-foreground underline-offset-4 hover:underline" onClick={() => setShowMore(!showMore)}>
+              {showMore ? "Menos opções" : "Mais opções"}
+            </button>
+
+            {showMore && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="qa-title">Título</Label>
+                  <Input id="qa-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="qa-date">Data</Label>
+                  <Input id="qa-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
+                  {type === "EXPENSE" ? "Já foi pago" : "Já foi recebido"}
+                </label>
+                {type === "INCOME" && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={incideDizimo} onChange={(e) => setIncideDizimo(e.target.checked)} />
+                    Incide dízimo (10%)
+                  </label>
+                )}
+              </div>
+            )}
+
+            {type === "INCOME" && source === "EXTRA_INCOME" && (
+              <p className="text-xs text-muted-foreground">
+                Renda extra não altera os tetos do 50/30/20: o valor líquido fica como caixa extra.
+              </p>
+            )}
+
+            {error && <p className="text-sm text-destructive">{error}</p>}
+
+            <Button type="button" className="w-full" size="lg" onClick={save} disabled={pending}>
+              {pending ? "Salvando..." : "Salvar"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
