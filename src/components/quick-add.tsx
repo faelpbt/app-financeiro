@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { todayBelem } from "@/lib/competence";
-import { parseBRLToCents } from "@/lib/money";
+import { formatBRL, parseBRLToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { createTransactionAction } from "@/server/transactions";
 
@@ -172,6 +172,21 @@ export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
               </div>
             </div>
 
+            {type === "INCOME" && (
+              <label className="flex items-center gap-2 rounded-md border p-3 text-sm">
+                <input type="checkbox" checked={incideDizimo} onChange={(e) => setIncideDizimo(e.target.checked)} />
+                <span>
+                  Calcular dízimo (10%)
+                  {incideDizimo && (parseBRLToCents(amount) ?? 0) > 0 && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      — {formatBRL(Math.round(((parseBRLToCents(amount) ?? 0) * 10) / 100))}
+                    </span>
+                  )}
+                </span>
+              </label>
+            )}
+
             <button type="button" className="text-sm text-muted-foreground underline-offset-4 hover:underline" onClick={() => setShowMore(!showMore)}>
               {showMore ? "Menos opções" : "Mais opções"}
             </button>
@@ -190,12 +205,6 @@ export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
                   <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
                   {type === "EXPENSE" ? "Já foi pago" : "Já foi recebido"}
                 </label>
-                {type === "INCOME" && (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={incideDizimo} onChange={(e) => setIncideDizimo(e.target.checked)} />
-                    Incide dízimo (10%)
-                  </label>
-                )}
               </div>
             )}
 

@@ -50,7 +50,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
   const flow = [
     { name: "Receitas", value: summary.receitaTotalCents, color: "#047857" },
-    { name: "Saídas", value: summary.saidasCents + summary.dizimoCents, color: "#dc2626" },
+    { name: "Dízimo", value: summary.dizimoCents, color: "#8b5cf6" },
+    { name: "Saídas", value: summary.saidasCents, color: "#dc2626" },
     { name: "Saldo livre", value: Math.max(0, summary.saldoLivreCents), color: "#0ea5e9" },
   ];
   const split = usage.map((u) => ({ name: GROUP_LABEL[u.group], value: u.usedCents, color: GROUP_COLOR[u.group] }));
