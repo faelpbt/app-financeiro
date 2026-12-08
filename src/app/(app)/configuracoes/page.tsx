@@ -1,5 +1,6 @@
 import { CategoriesManager } from "@/components/settings/categories-manager";
 import { RulesManager } from "@/components/settings/rules-manager";
+import { VacationCard } from "@/components/settings/vacation-card";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
@@ -8,13 +9,17 @@ import { getCategories } from "@/server/month";
 
 export default async function ConfiguracoesPage() {
   const userId = await requireUserId();
-  const [settings, categories, rules] = await Promise.all([
+  const [settings, categories, rules, salaryRule] = await Promise.all([
     prisma.userSettings.findUnique({ where: { userId } }),
     getCategories(userId),
     prisma.recurringRule.findMany({
       where: { userId },
       orderBy: [{ frequency: "asc" }, { type: "asc" }, { dayOfMonth: "asc" }],
       include: { linkedGoal: { select: { currentAmountCents: true } } },
+    }),
+    prisma.recurringRule.findFirst({
+      where: { userId, active: true, type: "INCOME", frequency: "MONTHLY" },
+      select: { amountCents: true },
     }),
   ]);
   if (!settings) return null;
@@ -45,6 +50,11 @@ export default async function ConfiguracoesPage() {
             categories={categories}
           />
         </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Férias e 13º</CardTitle></CardHeader>
+        <CardContent><VacationCard salaryCents={salaryRule?.amountCents ?? null} /></CardContent>
       </Card>
 
       <Card>
