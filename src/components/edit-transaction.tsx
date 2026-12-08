@@ -102,7 +102,7 @@ export function EditTransactionSheet({
 
         {locked && (
           <p className="rounded-md border p-2 text-xs text-muted-foreground">
-            Lançamento no cartão: a edição completa chega na Fase 2.
+            Lançamento no cartão: valor, data e parcelas seguem a fatura. Aqui você altera título, categoria e status.
           </p>
         )}
 
@@ -112,11 +112,11 @@ export function EditTransactionSheet({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="ed-amount">Valor</Label>
-          <Input id="ed-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Input id="ed-amount" inputMode="decimal" value={amount} disabled={locked} onChange={(e) => setAmount(e.target.value)} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="ed-date">Data</Label>
-          <Input id="ed-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <Input id="ed-date" type="date" value={date} disabled={locked} onChange={(e) => setDate(e.target.value)} />
         </div>
 
         {!isIncome && (

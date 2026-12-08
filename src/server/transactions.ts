@@ -3,11 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { checkCategoryCeiling } from "@/lib/engines/budget-engine";
-import { formatBRL } from "@/lib/money";
 import { toDbDate } from "@/lib/competence";
 import { requireUserId } from "@/server/auth";
 import { syncTithe } from "@/server/competence";
+import { strictCeilingError } from "@/server/ceiling";
 
 const createSchema = z.object({
   type: z.enum(["INCOME", "EXPENSE"]),
@@ -24,31 +23,6 @@ const createSchema = z.object({
 export type CreateTransactionInput = z.infer<typeof createSchema>;
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
-
-/** RN09: bloqueia despesa que estoure o teto de uma categoria marcada como rígida. */
-async function strictCeilingError(
-  userId: string,
-  categoryId: string | null,
-  competence: string,
-  amountCents: number,
-  excludeId?: string,
-): Promise<string | null> {
-  if (!categoryId) return null;
-  const category = await prisma.category.findFirst({ where: { id: categoryId, userId } });
-  if (!category || !category.strictLimit || category.monthlyLimitCents === null) return null;
-  const agg = await prisma.transaction.aggregate({
-    where: { userId, competence, categoryId, type: "EXPENSE", ...(excludeId ? { id: { not: excludeId } } : {}) },
-    _sum: { amountCents: true },
-  });
-  const check = checkCategoryCeiling({
-    limitCents: category.monthlyLimitCents,
-    spentCents: agg._sum.amountCents ?? 0,
-    newCents: amountCents,
-  });
-  return check.exceeds
-    ? `Teto rígido de ${category.name} excedido (${formatBRL(category.monthlyLimitCents)} por mês). Ajuste o teto em Configurações para lançar.`
-    : null;
-}
 
 function refresh() {
   revalidatePath("/", "layout");
@@ -120,6 +94,8 @@ export async function deleteTransactionAction(id: string): Promise<ActionResult>
   }
 
   await prisma.$transaction(async (db) => {
+    // Estornos ligados à compra saem junto, para não sobrar crédito sem origem na fatura.
+    await db.transaction.deleteMany({ where: { userId, refundOfTransactionId: id } });
     await db.transaction.delete({ where: { id } });
     if (tx.type === "INCOME") await syncTithe(db, userId, tx.competence);
   });
@@ -161,6 +137,26 @@ export async function updateTransactionAction(id: string, input: CreateTransacti
   if (!current) return { ok: false, error: "Lançamento não encontrado." };
   if (current.budgetGroup === "TITHE") return { ok: false, error: "Use \"Ajustar valor\" para alterar o dízimo." };
   if (current.type !== d.type) return { ok: false, error: "Não é possível trocar entre receita e despesa." };
+
+  // Lançamento no cartão: só título e categoria mudam (valor, data e parcelas seguem a fatura).
+  if (current.paymentMethod === "CREDIT_CARD") {
+    let group: "NEEDS" | "LIFESTYLE" | "GOALS" = current.budgetGroup;
+    if (d.categoryId) {
+      const category = await prisma.category.findFirst({ where: { id: d.categoryId, userId } });
+      if (!category) return { ok: false, error: "Categoria não encontrada." };
+      if (category.defaultBudgetGroup !== "TITHE") group = category.defaultBudgetGroup;
+      if (d.categoryId !== current.categoryId) {
+        const blocked = await strictCeilingError(userId, d.categoryId, current.competence, current.amountCents, id);
+        if (blocked) return { ok: false, error: blocked };
+      }
+    }
+    await prisma.transaction.update({
+      where: { id },
+      data: { title: d.title, categoryId: d.categoryId, budgetGroup: group, status: d.paid ? "PAID" : "PENDING" },
+    });
+    refresh();
+    return { ok: true };
+  }
 
   let budgetGroup: "NEEDS" | "LIFESTYLE" | "GOALS" = current.budgetGroup;
   if (d.type === "EXPENSE") {

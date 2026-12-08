@@ -7,8 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { todayBelem } from "@/lib/competence";
+import { buildCardPurchase, invoiceCompetence } from "@/lib/engines/card-engine";
+import { competenceLabel } from "@/lib/competence";
 import { formatBRL, parseBRLToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { createCardPurchaseAction } from "@/server/cards";
 import { createTransactionAction } from "@/server/transactions";
 
 export interface CategoryOption {
@@ -17,11 +20,19 @@ export interface CategoryOption {
   defaultBudgetGroup: "TITHE" | "NEEDS" | "LIFESTYLE" | "GOALS";
 }
 
+export interface CardOption {
+  id: string;
+  name: string;
+  closingDay: number;
+}
+
 const METHODS = [
   { value: "PIX", label: "Pix" },
   { value: "DEBIT", label: "Débito" },
   { value: "CASH", label: "Dinheiro" },
+  { value: "CREDIT_CARD", label: "Cartão" },
 ] as const;
+type Method = (typeof METHODS)[number]["value"];
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -39,7 +50,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 }
 
 /** Botão flutuante (FAB) + lançamento rápido: valor, categoria e pagamento (RF03). */
-export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
+export function QuickAdd({ categories, cards = [] }: { categories: CategoryOption[]; cards?: CardOption[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -48,7 +59,10 @@ export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
   const [type, setType] = useState<"EXPENSE" | "INCOME">("EXPENSE");
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
-  const [method, setMethod] = useState<"PIX" | "DEBIT" | "CASH">("PIX");
+  const [method, setMethod] = useState<Method>("PIX");
+  const [cardId, setCardId] = useState<string | null>(null);
+  const [installments, setInstallments] = useState("1");
+  const [amountMode, setAmountMode] = useState<"TOTAL" | "INSTALLMENT">("TOTAL");
   const [source, setSource] = useState<"FIXED_SALARY" | "EXTRA_INCOME">("EXTRA_INCOME");
   const [showMore, setShowMore] = useState(false);
   const [title, setTitle] = useState("");
@@ -66,6 +80,8 @@ export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
 
   function reset() {
     setAmount("");
+    setInstallments("1");
+    setAmountMode("TOTAL");
     setCategoryId(null);
     setTitle("");
     setPaid(true);
@@ -81,13 +97,33 @@ export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
       title.trim() ||
       (type === "INCOME" ? (source === "FIXED_SALARY" ? "Salário" : "Renda extra") : (categoryName ?? "Despesa"));
 
+    const isCard = type === "EXPENSE" && method === "CREDIT_CARD";
+    if (isCard && !(cardId ?? cards[0]?.id)) return setError("Cadastre um cartão em Cartões antes de lançar.");
+
     startTransition(async () => {
+      if (isCard) {
+        const res = await createCardPurchaseAction({
+          cardId: (cardId ?? cards[0]?.id) as string,
+          title: finalTitle,
+          categoryId,
+          purchaseDate: date || todayBelem(),
+          installments: Math.max(1, Math.floor(Number(installments) || 1)),
+          amountMode: Number(installments) > 1 ? amountMode : "TOTAL",
+          amountCents,
+          paid: false,
+        });
+        if (!res.ok) return setError(res.error);
+        reset();
+        setOpen(false);
+        router.refresh();
+        return;
+      }
       const result = await createTransactionAction({
         type,
         title: finalTitle,
         amountCents,
         categoryId: type === "EXPENSE" ? categoryId : null,
-        paymentMethod: method,
+        paymentMethod: method === "CREDIT_CARD" ? "PIX" : method,
         dueDate: date || todayBelem(),
         paid,
         incomeSource: type === "INCOME" ? source : undefined,
@@ -120,7 +156,7 @@ export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
             <div className="flex items-center justify-between">
               <div className="flex gap-2">
                 <Chip active={type === "EXPENSE"} onClick={() => setType("EXPENSE")}>Despesa</Chip>
-                <Chip active={type === "INCOME"} onClick={() => setType("INCOME")}>Receita</Chip>
+                <Chip active={type === "INCOME"} onClick={() => { setType("INCOME"); if (method === "CREDIT_CARD") setMethod("PIX"); }}>Receita</Chip>
               </div>
               <button type="button" onClick={() => setOpen(false)} aria-label="Fechar" className="rounded-md p-1 hover:bg-accent">
                 <X className="h-5 w-5" />
@@ -164,13 +200,50 @@ export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
             <div className="space-y-1.5">
               <Label>{type === "EXPENSE" ? "Pagamento" : "Recebido por"}</Label>
               <div className="flex gap-2">
-                {METHODS.map((m) => (
+                {METHODS.filter((m) => type === "EXPENSE" || m.value !== "CREDIT_CARD").map((m) => (
                   <Chip key={m.value} active={method === m.value} onClick={() => setMethod(m.value)}>
                     {m.label}
                   </Chip>
                 ))}
               </div>
             </div>
+
+            {type === "EXPENSE" && method === "CREDIT_CARD" && (
+              <div className="space-y-3 rounded-md border p-3">
+                {cards.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Nenhum cartão cadastrado. Cadastre em Cartões.</p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      {cards.map((c) => (
+                        <Chip key={c.id} active={(cardId ?? cards[0].id) === c.id} onClick={() => setCardId(c.id)}>
+                          {c.name}
+                        </Chip>
+                      ))}
+                    </div>
+                    <div className="flex items-end gap-3">
+                      <div className="w-24 space-y-1.5">
+                        <Label htmlFor="qa-inst">Parcelas</Label>
+                        <Input id="qa-inst" type="number" min={1} max={60} value={installments} onChange={(e) => setInstallments(e.target.value)} />
+                      </div>
+                      {Number(installments) > 1 && (
+                        <div className="flex gap-2">
+                          <Chip active={amountMode === "TOTAL"} onClick={() => setAmountMode("TOTAL")}>Valor total</Chip>
+                          <Chip active={amountMode === "INSTALLMENT"} onClick={() => setAmountMode("INSTALLMENT")}>Valor da parcela</Chip>
+                        </div>
+                      )}
+                    </div>
+                    <CardPreview
+                      card={cards.find((c) => c.id === (cardId ?? cards[0].id)) ?? cards[0]}
+                      date={date || todayBelem()}
+                      installments={Math.max(1, Math.floor(Number(installments) || 1))}
+                      amountMode={amountMode}
+                      amountCents={parseBRLToCents(amount) ?? 0}
+                    />
+                  </>
+                )}
+              </div>
+            )}
 
             {type === "INCOME" && (
               <label className="flex items-center gap-2 rounded-md border p-3 text-sm">
@@ -223,5 +296,42 @@ export function QuickAdd({ categories }: { categories: CategoryOption[] }) {
         </div>
       )}
     </>
+  );
+}
+
+function CardPreview({
+  card,
+  date,
+  installments,
+  amountMode,
+  amountCents,
+}: {
+  card: CardOption;
+  date: string;
+  installments: number;
+  amountMode: "TOTAL" | "INSTALLMENT";
+  amountCents: number;
+}) {
+  const first = invoiceCompetence(date, card.closingDay);
+  const raw = competenceLabel(first);
+  const label = raw.charAt(0).toUpperCase() + raw.slice(1);
+  if (amountCents <= 0) return <p className="text-xs text-muted-foreground">Entra na fatura de {label}.</p>;
+  const drafts = buildCardPurchase({
+    title: "",
+    purchaseDate: date,
+    closingDay: card.closingDay,
+    cardId: card.id,
+    categoryId: null,
+    budgetGroup: "NEEDS",
+    installments,
+    ...(amountMode === "TOTAL" || installments === 1 ? { totalCents: amountCents } : { installmentCents: amountCents }),
+  });
+  const total = drafts.reduce((a, d) => a + d.amountCents, 0);
+  return (
+    <p className="text-xs text-muted-foreground">
+      {installments > 1
+        ? `${installments}x de ${formatBRL(drafts[0].amountCents)} (total ${formatBRL(total)}), da fatura de ${label} até ${competenceLabel(drafts[drafts.length - 1].competence)}.`
+        : `Entra na fatura de ${label}.`}
+    </p>
   );
 }

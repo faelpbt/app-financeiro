@@ -20,12 +20,18 @@ export interface MonthTx {
   categoryId: string | null;
   categoryName: string | null;
   dueDate: string;
+  cardId: string | null;
+  cardName: string | null;
+  installmentGroupId: string | null;
+  installmentCurrent: number | null;
+  installmentTotal: number | null;
+  refundOfTransactionId: string | null;
 }
 
 export async function getMonthTransactions(userId: string, competence: string): Promise<MonthTx[]> {
   const rows = await prisma.transaction.findMany({
     where: { userId, competence },
-    include: { category: { select: { name: true } } },
+    include: { category: { select: { name: true } }, card: { select: { name: true } } },
     orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
   });
   return rows.map((r) => ({
@@ -47,6 +53,12 @@ export async function getMonthTransactions(userId: string, competence: string): 
     categoryId: r.categoryId,
     categoryName: r.category?.name ?? null,
     dueDate: fromDbDate(r.dueDate),
+    cardId: r.cardId,
+    cardName: r.card?.name ?? null,
+    installmentGroupId: r.installmentGroupId,
+    installmentCurrent: r.installmentCurrent,
+    installmentTotal: r.installmentTotal,
+    refundOfTransactionId: r.refundOfTransactionId,
   }));
 }
 

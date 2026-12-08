@@ -2,10 +2,12 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Pause, Pencil, Play, Trash2 } from "lucide-react";
+import { Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { ActionMenu } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { formatBRL, parseBRLToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
@@ -36,7 +38,10 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | "new" | null>(null);
+  const [formFor, setFormFor] = useState<string | "new" | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: "pause" | "delete"; rule: RuleRow } | null>(null);
+  const [applyCurrent, setApplyCurrent] = useState(false);
   const [type, setType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
@@ -44,14 +49,13 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [method, setMethod] = useState<"PIX" | "DEBIT" | "CASH">("PIX");
   const [tithe, setTithe] = useState(true);
-  const [applyCurrent, setApplyCurrent] = useState(false);
 
   const expenseCategories = categories.filter((c) => c.defaultBudgetGroup !== "TITHE");
 
   function openForm(r?: RuleRow) {
-    setError(null);
+    setFormError(null);
     setApplyCurrent(false);
-    setEditingId(r?.id ?? "new");
+    setFormFor(r?.id ?? "new");
     setType(r?.type ?? "EXPENSE");
     setTitle(r?.title ?? "");
     setAmount(r ? (r.amountCents / 100).toFixed(2).replace(".", ",") : "");
@@ -62,9 +66,9 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
   }
 
   function save() {
-    setError(null);
+    setFormError(null);
     const amountCents = parseBRLToCents(amount);
-    if (!amountCents || amountCents <= 0) return setError("Informe o valor.");
+    if (!amountCents || amountCents <= 0) return setFormError("Informe o valor.");
     const cat = expenseCategories.find((c) => c.id === categoryId);
     const budgetGroup = cat && cat.defaultBudgetGroup !== "TITHE" ? (cat.defaultBudgetGroup as RuleFormInput["budgetGroup"]) : "NEEDS";
     const input: RuleFormInput = {
@@ -78,33 +82,40 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
       incideDizimo: tithe,
     };
     start(async () => {
-      const r = editingId === "new" ? await createRuleAction(input) : await updateRuleAction(editingId!, input, applyCurrent);
-      if (!r.ok) return setError(r.error);
-      setEditingId(null);
+      const r = formFor === "new" ? await createRuleAction(input) : await updateRuleAction(formFor!, input, applyCurrent);
+      if (!r.ok) return setFormError(r.error);
+      setFormFor(null);
       router.refresh();
     });
   }
 
-  function toggle(r: RuleRow) {
-    const pause = r.active;
-    const applyNow = pause
-      ? window.confirm("Pausar esta conta fixa?\n\nOK = remover também o pendente deste mês.\nCancelar = manter o pendente deste mês (só os próximos meses são removidos).")
-      : false;
+  function reactivate(r: RuleRow) {
+    setError(null);
     start(async () => {
-      const res = await setRuleActiveAction(r.id, !r.active, applyNow);
+      const res = await setRuleActiveAction(r.id, true, false);
       if (!res.ok) setError(res.error);
       else router.refresh();
     });
   }
 
-  function remove(r: RuleRow) {
-    if (!window.confirm(`Excluir "${r.title}"? Os lançamentos já pagos permanecem no histórico.`)) return;
-    const applyNow = window.confirm("Remover também o lançamento pendente deste mês?\n\nOK = sim, remover.\nCancelar = manter este mês.");
+  function runConfirm() {
+    if (!confirm) return;
+    setError(null);
     start(async () => {
-      const res = await deleteRuleAction(r.id, applyNow);
-      if (!res.ok) setError(res.error);
-      else router.refresh();
+      const res =
+        confirm.kind === "pause"
+          ? await setRuleActiveAction(confirm.rule.id, false, applyCurrent)
+          : await deleteRuleAction(confirm.rule.id, applyCurrent);
+      if (!res.ok) return setError(res.error);
+      setConfirm(null);
+      router.refresh();
     });
+  }
+
+  function askConfirm(kind: "pause" | "delete", rule: RuleRow) {
+    setError(null);
+    setApplyCurrent(false);
+    setConfirm({ kind, rule });
   }
 
   const chip = (active: boolean) =>
@@ -123,76 +134,106 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
               </p>
             </div>
             <p className={cn("text-sm font-semibold", r.type === "INCOME" && "text-primary")}>{formatBRL(r.amountCents)}</p>
-            <button type="button" aria-label="Editar" className="text-muted-foreground hover:text-primary" onClick={() => openForm(r)}><Pencil className="h-4 w-4" /></button>
-            <button type="button" aria-label={r.active ? "Pausar" : "Reativar"} className="text-muted-foreground hover:text-primary" onClick={() => toggle(r)}>
-              {r.active ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            </button>
-            <button type="button" aria-label="Excluir" className="text-muted-foreground hover:text-destructive" onClick={() => remove(r)}><Trash2 className="h-4 w-4" /></button>
+            <ActionMenu
+              label={`Ações de ${r.title}`}
+              items={[
+                { label: "Editar", icon: <Pencil className="h-4 w-4" />, onClick: () => openForm(r) },
+                r.active
+                  ? { label: "Pausar", icon: <Pause className="h-4 w-4" />, onClick: () => askConfirm("pause", r) }
+                  : { label: "Reativar", icon: <Play className="h-4 w-4" />, onClick: () => reactivate(r) },
+                { label: "Excluir", icon: <Trash2 className="h-4 w-4" />, destructive: true, onClick: () => askConfirm("delete", r) },
+              ]}
+            />
           </li>
         ))}
       </ul>
 
-      {editingId ? (
-        <div className="space-y-3 rounded-md border p-3">
-          {editingId === "new" && (
-            <div className="flex gap-2">
-              <button type="button" className={chip(type === "EXPENSE")} onClick={() => setType("EXPENSE")}>Despesa</button>
-              <button type="button" className={chip(type === "INCOME")} onClick={() => setType("INCOME")}>Receita</button>
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor="r-title">Título</Label>
-            <Input id="r-title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="r-amount">Valor</Label>
-              <Input id="r-amount" inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="r-day">Dia do mês</Label>
-              <Input id="r-day" type="number" min={1} max={31} value={day} onChange={(e) => setDay(e.target.value)} />
-            </div>
-          </div>
-          {type === "EXPENSE" && (
-            <div className="space-y-1.5">
-              <Label>Categoria</Label>
-              <div className="flex flex-wrap gap-2">
-                {expenseCategories.map((c) => (
-                  <button key={c.id} type="button" className={chip(categoryId === c.id)} onClick={() => setCategoryId(categoryId === c.id ? null : c.id)}>{c.name}</button>
-                ))}
-              </div>
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <Label>{type === "EXPENSE" ? "Pagamento" : "Recebido por"}</Label>
-            <div className="flex gap-2">
-              {METHODS.map((m) => <button key={m.value} type="button" className={chip(method === m.value)} onClick={() => setMethod(m.value)}>{m.label}</button>)}
-            </div>
-          </div>
-          {type === "INCOME" && (
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={tithe} onChange={(e) => setTithe(e.target.checked)} /> Calcular dízimo (10%)
-            </label>
-          )}
-          {editingId !== "new" && (
-            <label className="flex items-start gap-2 rounded-md bg-muted p-2 text-sm">
-              <input type="checkbox" className="mt-1" checked={applyCurrent} onChange={(e) => setApplyCurrent(e.target.checked)} />
-              <span>Atualizar também o lançamento pendente deste mês. Os já pagos nunca são alterados; os meses futuros sempre seguem a nova regra.</span>
-            </label>
-          )}
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <div className="flex gap-2">
+      {error && !confirm && <p className="text-sm text-destructive">{error}</p>}
+      <Button type="button" variant="outline" onClick={() => openForm()}>
+        <Plus className="h-4 w-4" /> Nova conta fixa
+      </Button>
+
+      <Modal
+        open={formFor !== null}
+        onClose={() => setFormFor(null)}
+        title={formFor === "new" ? "Nova conta fixa" : "Editar conta fixa"}
+        footer={
+          <>
+            <Button type="button" variant="outline" onClick={() => setFormFor(null)} disabled={pending}>Cancelar</Button>
             <Button type="button" onClick={save} disabled={pending}>{pending ? "Salvando..." : "Salvar"}</Button>
-            <Button type="button" variant="outline" onClick={() => setEditingId(null)}>Cancelar</Button>
+          </>
+        }
+      >
+        {formFor === "new" && (
+          <div className="flex gap-2">
+            <button type="button" className={chip(type === "EXPENSE")} onClick={() => setType("EXPENSE")}>Despesa</button>
+            <button type="button" className={chip(type === "INCOME")} onClick={() => setType("INCOME")}>Receita</button>
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <Label htmlFor="r-title">Título</Label>
+          <Input id="r-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="r-amount">Valor</Label>
+            <Input id="r-amount" inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="r-day">Dia do mês</Label>
+            <Input id="r-day" type="number" min={1} max={31} value={day} onChange={(e) => setDay(e.target.value)} />
           </div>
         </div>
-      ) : (
-        <>
-          {error && <p className="text-sm text-destructive">{error}</p>}
-          <Button type="button" variant="outline" onClick={() => openForm()}>Nova conta fixa</Button>
-        </>
-      )}
+        {type === "EXPENSE" && (
+          <div className="space-y-1.5">
+            <Label>Categoria</Label>
+            <div className="flex flex-wrap gap-2">
+              {expenseCategories.map((c) => (
+                <button key={c.id} type="button" className={chip(categoryId === c.id)} onClick={() => setCategoryId(categoryId === c.id ? null : c.id)}>{c.name}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <Label>{type === "EXPENSE" ? "Pagamento" : "Recebido por"}</Label>
+          <div className="flex gap-2">
+            {METHODS.map((m) => <button key={m.value} type="button" className={chip(method === m.value)} onClick={() => setMethod(m.value)}>{m.label}</button>)}
+          </div>
+        </div>
+        {type === "INCOME" && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={tithe} onChange={(e) => setTithe(e.target.checked)} /> Calcular dízimo (10%)
+          </label>
+        )}
+        {formFor !== "new" && (
+          <label className="flex items-start gap-2 rounded-md bg-muted p-3 text-sm">
+            <input type="checkbox" className="mt-1" checked={applyCurrent} onChange={(e) => setApplyCurrent(e.target.checked)} />
+            <span>Atualizar também o lançamento pendente deste mês. Os já pagos nunca são alterados; os meses futuros sempre seguem a nova regra.</span>
+          </label>
+        )}
+        {formError && <p className="text-sm text-destructive">{formError}</p>}
+      </Modal>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm?.kind === "pause" ? "Pausar conta fixa?" : "Excluir conta fixa?"}
+        description={
+          confirm?.kind === "pause"
+            ? `"${confirm.rule.title}" deixa de gerar lançamentos nos próximos meses. Você pode reativá-la depois.`
+            : `"${confirm?.rule.title ?? ""}" deixa de existir. Lançamentos já pagos permanecem no histórico.`
+        }
+        confirmLabel={confirm?.kind === "pause" ? "Pausar" : "Excluir"}
+        destructive={confirm?.kind === "delete"}
+        busy={pending}
+        error={error}
+        onCancel={() => { setConfirm(null); setError(null); }}
+        onConfirm={runConfirm}
+      >
+        <label className="flex items-start gap-2 rounded-md bg-muted p-3 text-sm">
+          <input type="checkbox" className="mt-1" checked={applyCurrent} onChange={(e) => setApplyCurrent(e.target.checked)} />
+          <span>Remover também o lançamento pendente deste mês. Os meses futuros sempre são removidos.</span>
+        </label>
+      </ConfirmDialog>
     </div>
   );
 }

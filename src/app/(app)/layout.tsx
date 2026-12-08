@@ -18,6 +18,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const settings = await prisma.userSettings.findUnique({ where: { userId: user.id } });
   if (!settings) redirect("/onboarding");
   const categories = await getCategories(user.id);
+  const cards = await prisma.creditCard.findMany({
+    where: { userId: user.id, active: true },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, closingDay: true },
+  });
 
   return (
     <div className="min-h-screen md:flex">
@@ -52,7 +57,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
 
       <BottomNav />
-      <QuickAdd categories={categories} />
+      <QuickAdd categories={categories} cards={cards} />
     </div>
   );
 }
