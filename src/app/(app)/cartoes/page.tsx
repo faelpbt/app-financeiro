@@ -1,4 +1,5 @@
 import { CardsView, type CardSummary } from "@/components/cards/cards-view";
+import { InstallmentPlanner } from "@/components/forecast/installment-planner";
 import { MonthNav } from "@/components/month-nav";
 import { Card, CardContent } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
@@ -8,6 +9,7 @@ import { availableLimit, invoiceDueDate, leisureVersusCardLimit } from "@/lib/en
 import { formatBRL } from "@/lib/money";
 import { requireUserId } from "@/server/auth";
 import { ensureCompetence } from "@/server/competence";
+import { getPlannerInput } from "@/server/planner";
 import { getCategories, getMonthTransactions } from "@/server/month";
 
 export default async function CartoesPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
@@ -26,6 +28,8 @@ export default async function CartoesPage({ searchParams }: { searchParams: Prom
       _sum: { amountCents: true },
     }),
   ]);
+
+  const plannerInput = await getPlannerInput(userId);
 
   const cards: CardSummary[] = cardRows.map((c) => {
     const rows = unpaid.filter((u) => u.cardId === c.id);
@@ -75,6 +79,8 @@ export default async function CartoesPage({ searchParams }: { searchParams: Prom
       )}
 
       <CardsView cards={cards} competence={competence} categories={categories} />
+
+      <InstallmentPlanner input={plannerInput} />
     </div>
   );
 }

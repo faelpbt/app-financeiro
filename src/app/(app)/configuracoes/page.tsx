@@ -4,12 +4,14 @@ import { VacationCard } from "@/components/settings/vacation-card";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
+import Link from "next/link";
+import { formatBRL } from "@/lib/money";
 import { requireUserId } from "@/server/auth";
 import { getCategories } from "@/server/month";
 
 export default async function ConfiguracoesPage() {
   const userId = await requireUserId();
-  const [settings, categories, rules, salaryRule] = await Promise.all([
+  const [settings, categories, rules, salaryRule, incomeGoal] = await Promise.all([
     prisma.userSettings.findUnique({ where: { userId } }),
     getCategories(userId),
     prisma.recurringRule.findMany({
@@ -21,6 +23,7 @@ export default async function ConfiguracoesPage() {
       where: { userId, active: true, type: "INCOME", frequency: "MONTHLY" },
       select: { amountCents: true },
     }),
+    prisma.extraIncomeGoal.findFirst({ where: { userId, active: true }, orderBy: { createdAt: "asc" } }),
   ]);
   if (!settings) return null;
 
@@ -55,6 +58,22 @@ export default async function ConfiguracoesPage() {
       <Card>
         <CardHeader><CardTitle>Férias e 13º</CardTitle></CardHeader>
         <CardContent><VacationCard salaryCents={salaryRule?.amountCents ?? null} /></CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Meta de renda extra</CardTitle></CardHeader>
+        <CardContent className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span className="text-muted-foreground">
+            {incomeGoal
+              ? incomeGoal.targetMode === "FIXED_AMOUNT"
+                ? `Meta: ${formatBRL(incomeGoal.targetAmountCents ?? 0)} por mês`
+                : `Meta: ${Number(incomeGoal.targetPercentage ?? 0).toString().replace(".", ",")}% do salário por mês`
+              : "Nenhuma meta de renda extra definida."}
+          </span>
+          <Link href="/metas#renda-extra" className="text-primary hover:underline">
+            {incomeGoal ? "Ver progresso e ajustar" : "Definir meta"}
+          </Link>
+        </CardContent>
       </Card>
 
       <Card>

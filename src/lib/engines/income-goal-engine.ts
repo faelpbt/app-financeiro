@@ -49,3 +49,62 @@ export function realIncreasePercent(extraCents: number, salaryCents: number): nu
 export function netOfTithe(amountCents: number, incideDizimo: boolean): number {
   return incideDizimo ? amountCents - Math.round(amountCents * 0.1) : amountCents;
 }
+
+export interface MixTx {
+  id: string;
+  competence: string;
+  type: "INCOME" | "EXPENSE";
+  incomeSource: "FIXED_SALARY" | "EXTRA_INCOME" | null;
+  amountCents: number;
+  status: "PENDING" | "PAID";
+  incideDizimo: boolean;
+  fundedByTransactionId: string | null;
+}
+
+export interface MixPoint {
+  competence: string;
+  salaryCents: number;
+  extraCents: number;
+}
+
+/** Salário (previsto) e renda extra recebida de cada competência, para o gráfico Salário vs. Renda Extra. */
+export function incomeMix(txs: MixTx[], comps: string[]): MixPoint[] {
+  return comps.map((competence) => {
+    const month = txs.filter((t) => t.type === "INCOME" && t.competence === competence);
+    return {
+      competence,
+      salaryCents: month.filter((t) => t.incomeSource === "FIXED_SALARY").reduce((a, t) => a + t.amountCents, 0),
+      extraCents: month
+        .filter((t) => t.incomeSource === "EXTRA_INCOME" && t.status === "PAID")
+        .reduce((a, t) => a + t.amountCents, 0),
+    };
+  });
+}
+
+export interface ExtraIncomeSummary {
+  salaryCents: number;
+  /** Quantos meses do período têm salário lançado (base da média mensal). */
+  salaryMonths: number;
+  extraGrossCents: number;
+  extraNetCents: number;
+  projects: number;
+  directedCents: number;
+}
+
+/** Totais do período para o comparativo de renda extra (só renda extra já recebida conta). */
+export function summarizeExtraIncome(txs: MixTx[], comps: string[]): ExtraIncomeSummary {
+  const inPeriod = txs.filter((t) => comps.includes(t.competence));
+  const salaryTxs = inPeriod.filter((t) => t.type === "INCOME" && t.incomeSource === "FIXED_SALARY");
+  const received = inPeriod.filter((t) => t.type === "INCOME" && t.incomeSource === "EXTRA_INCOME" && t.status === "PAID");
+  const receivedIds = new Set(received.map((t) => t.id));
+  return {
+    salaryCents: salaryTxs.reduce((a, t) => a + t.amountCents, 0),
+    salaryMonths: new Set(salaryTxs.map((t) => t.competence)).size,
+    extraGrossCents: received.reduce((a, t) => a + t.amountCents, 0),
+    extraNetCents: received.reduce((a, t) => a + netOfTithe(t.amountCents, t.incideDizimo), 0),
+    projects: received.length,
+    directedCents: inPeriod
+      .filter((t) => t.type === "EXPENSE" && t.fundedByTransactionId !== null && receivedIds.has(t.fundedByTransactionId))
+      .reduce((a, t) => a + t.amountCents, 0),
+  };
+}

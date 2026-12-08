@@ -1,8 +1,25 @@
+import { RankBars } from "@/components/analises/rank-bars";
 import { FlowChart, SplitChart } from "@/components/charts/dashboard-charts";
+import { IncomeMixChart } from "@/components/charts/income-mix-chart";
+import Link from "next/link";
 import { MonthNav } from "@/components/month-nav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
-import { currentCompetence, isValidCompetence } from "@/lib/competence";
+import { InstallmentPlanner } from "@/components/forecast/installment-planner";
+import { ClosingForecast } from "@/components/forecast/closing-forecast";
+import { addMonths, competenceLabel, currentCompetence, isValidCompetence, todayBelem } from "@/lib/competence";
+import { forecastClosing, monthProgress, variableMonthlyAverage } from "@/lib/engines/forecast-engine";
+import { cn } from "@/lib/utils";
+import {
+  PERIOD_LABEL,
+  achievementPercent,
+  incomeMix,
+  periodCompetences,
+  realIncreasePercent,
+  resolveTargetCents,
+  summarizeExtraIncome,
+  type PeriodView,
+} from "@/lib/engines/income-goal-engine";
 import {
   computeAllocation,
   extraCashAvailableCents,
@@ -11,10 +28,17 @@ import {
   summarizeMonth,
 } from "@/lib/engines/budget-engine";
 import { netSavingsCents } from "@/lib/engines/goal-engine";
+import { rankSpending, variableSpends } from "@/lib/engines/spending-engine";
 import { formatBRL } from "@/lib/money";
 import { requireUserId } from "@/server/auth";
 import { ensureCompetence } from "@/server/competence";
-import { getCategories, getMonthTransactions } from "@/server/month";
+import { getPlannerInput } from "@/server/planner";
+import { getCategories, getTransactionsForCompetences } from "@/server/month";
+
+const VIEWS: PeriodView[] = ["MONTH", "QUARTER", "SEMESTER", "YEAR"];
+const chip = (active: boolean) =>
+  cn("rounded-full border px-3 py-1.5 text-sm transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent");
+const MONTH_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 const GROUP_LABEL = { NEEDS: "Necessidades", LIFESTYLE: "Estilo de vida", GOALS: "Objetivos" } as const;
 const GROUP_COLOR = { NEEDS: "#0ea5e9", LIFESTYLE: "#f59e0b", GOALS: "#10b981" } as const;
@@ -33,18 +57,25 @@ function Kpi({ label, value, hint, tone }: { label: string; value: string; hint?
   );
 }
 
-export default async function HomePage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
-  const { m } = await searchParams;
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ m?: string; p?: string }> }) {
+  const { m, p } = await searchParams;
+  const view: PeriodView = VIEWS.includes(p as PeriodView) ? (p as PeriodView) : "MONTH";
   const competence = m && isValidCompetence(m) ? m : currentCompetence();
   const userId = await requireUserId();
 
   await ensureCompetence(userId, competence);
-  const [txs, reserve, sinkingGoals] = await Promise.all([
-    getMonthTransactions(userId, competence),
+  const comps = periodCompetences(view, competence);
+  const prevComps = [1, 2, 3].map((n) => addMonths(competence, -n));
+  const [txs, reserve, sinkingGoals, incomeGoal, userSettings, prevTxs] = await Promise.all([
+    getTransactionsForCompetences(userId, comps),
     prisma.financialGoal.findFirst({ where: { userId, isEmergencyFund: true } }),
     prisma.financialGoal.findMany({ where: { userId, isSinkingFundGoal: true }, select: { id: true } }),
+    prisma.extraIncomeGoal.findFirst({ where: { userId, active: true }, orderBy: { createdAt: "asc" } }),
+    prisma.userSettings.findUnique({ where: { userId }, select: { minSafetyMarginCents: true } }),
+    view === "MONTH" ? getTransactionsForCompetences(userId, prevComps) : Promise.resolve([]),
   ]);
 
+  const plannerInput = view === "MONTH" ? await getPlannerInput(userId) : null;
   const summary = summarizeMonth(txs);
   const allocation = computeAllocation(txs.filter((t) => t.type === "INCOME"));
   const usage = groupUsage(txs, allocation);
@@ -54,13 +85,46 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       id: c.id,
       name: c.name,
       strict: c.strictLimit,
-      limitCents: c.monthlyLimitCents as number,
+      limitCents: (c.monthlyLimitCents as number) * comps.length,
       usedCents: txs.filter((t) => t.type === "EXPENSE" && t.categoryId === c.id).reduce((a, t) => a + t.amountCents, 0),
     }));
   const caixaExtra = extraCashAvailableCents(txs);
   const savedCents = netSavingsCents(txs, new Set(sinkingGoals.map((g) => g.id)));
   const savingsRate = savingsRatePct(savedCents, summary.rendaLiquidaCents);
+  const topSpending = rankSpending(variableSpends(txs), [], "item").items.slice(0, 5);
   const empty = txs.length === 0;
+  const forecast =
+    view === "MONTH"
+      ? forecastClosing({
+          allocableCents: allocation.baseCents,
+          txs,
+          variableMonthlyAvgCents: variableMonthlyAverage(
+            prevComps.map((c) => variableSpends(prevTxs.filter((t) => t.competence === c)).reduce((a, t) => a + t.amountCents, 0)),
+          ),
+          marginCents: userSettings?.minSafetyMarginCents ?? 0,
+          ...monthProgress(competence, todayBelem()),
+        })
+      : null;
+  const isMonth = view === "MONTH";
+  const periodWord = isMonth ? "do mês" : "do período";
+
+  const mix = incomeMix(txs, comps);
+  const extra = summarizeExtraIncome(txs, comps);
+  const avgSalary = extra.salaryMonths > 0 ? Math.round(extra.salaryCents / extra.salaryMonths) : 0;
+  const targetCents = incomeGoal
+    ? resolveTargetCents(
+        {
+          mode: incomeGoal.targetMode,
+          targetAmountCents: incomeGoal.targetAmountCents,
+          targetPercentage: incomeGoal.targetPercentage === null ? null : Number(incomeGoal.targetPercentage),
+        },
+        avgSalary,
+        comps.length,
+      )
+    : 0;
+  const mixData = mix.map((x) => ({ ...x, label: MONTH_SHORT[Number(x.competence.slice(5, 7)) - 1] }));
+  const periodTitle = isMonth ? null : `${comps[0]} a ${comps[comps.length - 1]}`;
+  const qs = (next: PeriodView) => `/?p=${next}&m=${competence}`;
 
   const flow = [
     { name: "Receitas", value: summary.receitaTotalCents, color: "#047857" },
@@ -75,13 +139,24 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">Início</h1>
-        <MonthNav competence={competence} basePath="/" />
+        <MonthNav competence={competence} basePath={`/?p=${view}`} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {VIEWS.map((v) => (
+          <Link key={v} href={qs(v)} className={chip(view === v)}>{PERIOD_LABEL[v]}</Link>
+        ))}
+        {periodTitle && (
+          <span className="text-sm text-muted-foreground">
+            {competenceLabel(comps[0])} a {competenceLabel(comps[comps.length - 1])}
+          </span>
+        )}
       </div>
 
       {empty && (
         <Card>
           <CardContent className="p-6 text-center text-sm text-muted-foreground">
-            Nenhum lançamento neste mês ainda. Use o botão + para registrar sua primeira receita ou despesa.
+            Nenhum lançamento neste período ainda. Use o botão + para registrar sua primeira receita ou despesa.
           </CardContent>
         </Card>
       )}
@@ -113,6 +188,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <Kpi label="Caixa extra disponível" value={formatBRL(caixaExtra)} hint={caixaExtra === 0 ? "Nada a direcionar" : "Renda extra recebida"} />
       </div>
 
+      {forecast && <ClosingForecast forecast={forecast} />}
+      {plannerInput && <InstallmentPlanner input={plannerInput} />}
+
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">Receitas × saídas</CardTitle></CardHeader>
@@ -123,6 +201,54 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <CardContent><SplitChart data={split} /></CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader className="pb-2"><CardTitle className="text-base">Salário vs. renda extra</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <IncomeMixChart data={mixData} />
+          <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+            <div>
+              <p className="text-xs text-muted-foreground">Renda extra recebida</p>
+              <p className="font-semibold">{formatBRL(extra.extraGrossCents)}</p>
+              <p className="text-xs text-muted-foreground">Líquida {formatBRL(extra.extraNetCents)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Aumento real sobre o salário</p>
+              <p className="font-semibold">{realIncreasePercent(extra.extraGrossCents, extra.salaryCents).toFixed(2).replace(".", ",")}%</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Projetos recebidos</p>
+              <p className="font-semibold">{extra.projects}</p>
+              <p className="text-xs text-muted-foreground">Direcionado a metas {formatBRL(extra.directedCents)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Meta de renda extra</p>
+              {incomeGoal ? (
+                <>
+                  <p className="font-semibold">{achievementPercent(extra.extraGrossCents, targetCents)}%</p>
+                  <p className="text-xs text-muted-foreground">de {formatBRL(targetCents)}</p>
+                </>
+              ) : (
+                <Link href="/metas#renda-extra" className="text-primary hover:underline">Definir meta</Link>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+          <CardTitle className="text-base">Maiores gastos {periodWord}</CardTitle>
+          <Link href={`/analises?m=${competence}&p=${view}`} className="text-sm text-primary hover:underline">Ver análise</Link>
+        </CardHeader>
+        <CardContent>
+          {topSpending.length === 0 ? (
+            <p className="py-2 text-sm text-muted-foreground">Nenhum gasto variável neste período.</p>
+          ) : (
+            <RankBars items={topSpending} compact />
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Tetos do 50/30/20</CardTitle></CardHeader>

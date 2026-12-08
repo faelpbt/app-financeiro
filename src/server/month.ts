@@ -3,6 +3,7 @@ import { fromDbDate } from "@/lib/competence";
 
 export interface MonthTx {
   id: string;
+  competence: string;
   title: string;
   amountCents: number;
   type: "INCOME" | "EXPENSE";
@@ -29,13 +30,19 @@ export interface MonthTx {
 }
 
 export async function getMonthTransactions(userId: string, competence: string): Promise<MonthTx[]> {
+  return getTransactionsForCompetences(userId, [competence]);
+}
+
+/** Lançamentos de várias competências de uma vez (visões trimestral, semestral e anual). */
+export async function getTransactionsForCompetences(userId: string, competences: string[]): Promise<MonthTx[]> {
   const rows = await prisma.transaction.findMany({
-    where: { userId, competence },
+    where: { userId, competence: { in: competences } },
     include: { category: { select: { name: true } }, card: { select: { name: true } } },
     orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
   });
   return rows.map((r) => ({
     id: r.id,
+    competence: r.competence,
     title: r.title,
     amountCents: r.amountCents,
     type: r.type,

@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  achievementPercent,
-  netOfTithe,
-  periodCompetences,
-  realIncreasePercent,
-  resolveTargetCents,
-} from "./income-goal-engine";
+import { achievementPercent, netOfTithe, periodCompetences, realIncreasePercent, resolveTargetCents, incomeMix, summarizeExtraIncome, type MixTx } from "./income-goal-engine";
 
 describe("income-goal-engine", () => {
   it("lista as competências do período", () => {
@@ -38,5 +32,51 @@ describe("income-goal-engine", () => {
   it("líquido desconta o dízimo", () => {
     expect(netOfTithe(100000, true)).toBe(90000);
     expect(netOfTithe(100000, false)).toBe(100000);
+  });
+});
+
+describe("comparativo Salário vs. Renda Extra (RN07/RN08)", () => {
+  const tx = (over: Partial<MixTx>): MixTx => ({
+    id: Math.random().toString(36).slice(2),
+    competence: "2027-01",
+    type: "INCOME",
+    incomeSource: "EXTRA_INCOME",
+    amountCents: 100000,
+    status: "PAID",
+    incideDizimo: true,
+    fundedByTransactionId: null,
+    ...over,
+  });
+
+  it("separa salário e renda extra recebida por competência", () => {
+    const txs = [
+      tx({ incomeSource: "FIXED_SALARY", amountCents: 800000, status: "PENDING" }),
+      tx({ amountCents: 150000 }),
+      tx({ amountCents: 90000, status: "PENDING" }),
+      tx({ competence: "2027-02", incomeSource: "FIXED_SALARY", amountCents: 800000 }),
+    ];
+    expect(incomeMix(txs, ["2027-01", "2027-02"])).toEqual([
+      { competence: "2027-01", salaryCents: 800000, extraCents: 150000 },
+      { competence: "2027-02", salaryCents: 800000, extraCents: 0 },
+    ]);
+  });
+
+  it("resume o período: bruto, líquido do dízimo, projetos e valor direcionado a metas", () => {
+    const extra = tx({ id: "x1", amountCents: 100000 });
+    const txs = [
+      tx({ incomeSource: "FIXED_SALARY", amountCents: 800000, status: "PENDING" }),
+      extra,
+      tx({ id: "a1", type: "EXPENSE", incomeSource: null, amountCents: 40000, fundedByTransactionId: "x1" }),
+      tx({ competence: "2027-05", amountCents: 999999 }),
+    ];
+    const r = summarizeExtraIncome(txs, ["2027-01", "2027-02", "2027-03"]);
+    expect(r).toEqual({
+      salaryCents: 800000,
+      salaryMonths: 1,
+      extraGrossCents: 100000,
+      extraNetCents: 90000,
+      projects: 1,
+      directedCents: 40000,
+    });
   });
 });

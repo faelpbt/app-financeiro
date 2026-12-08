@@ -21,7 +21,7 @@ export function MonthNav({ competence, basePath }: { competence: string; basePat
   const selectedYear = Number(competence.slice(0, 4));
   const selectedMonth = Number(competence.slice(5, 7));
   const today = currentCompetence();
-  const href = (c: string) => `${basePath}?m=${c}`;
+  const href = (c: string) => `${basePath}${basePath.includes("?") ? "&" : "?"}m=${c}`;
 
   useEffect(() => {
     if (!open) return;
