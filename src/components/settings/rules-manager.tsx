@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { monthlyProvisionCents } from "@/lib/engines/sinking-engine";
 import { formatBRL, parseBRLToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
@@ -29,9 +30,14 @@ export interface RuleRow {
   dayOfMonth: number;
   active: boolean;
   incideDizimo: boolean;
+  frequency: "MONTHLY" | "ANNUAL";
+  referenceMonth: number | null;
+  /** Saldo atual do fundo de provisão (só regras anuais). */
+  fundCents: number;
 }
 export interface RuleCategory { id: string; name: string; defaultBudgetGroup: string }
 
+const MONTH_NAMES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const METHODS = [{ value: "PIX", label: "Pix" }, { value: "DEBIT", label: "Débito" }, { value: "CASH", label: "Dinheiro" }] as const;
 
 export function RulesManager({ rules, categories }: { rules: RuleRow[]; categories: RuleCategory[] }) {
@@ -49,6 +55,9 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [method, setMethod] = useState<"PIX" | "DEBIT" | "CASH">("PIX");
   const [tithe, setTithe] = useState(true);
+  const [frequency, setFrequency] = useState<"MONTHLY" | "ANNUAL">("MONTHLY");
+  const [refMonth, setRefMonth] = useState(1);
+  const [initialFund, setInitialFund] = useState("");
 
   const expenseCategories = categories.filter((c) => c.defaultBudgetGroup !== "TITHE");
 
@@ -63,6 +72,9 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
     setCategoryId(r?.categoryId ?? null);
     setMethod(r && r.paymentMethod !== "CREDIT_CARD" ? r.paymentMethod : "PIX");
     setTithe(r?.incideDizimo ?? true);
+    setFrequency(r?.frequency ?? "MONTHLY");
+    setRefMonth(r?.referenceMonth ?? new Date().getMonth() + 1);
+    setInitialFund("");
   }
 
   function save() {
@@ -80,6 +92,9 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
       categoryId: type === "EXPENSE" ? categoryId : null,
       dayOfMonth: Number(day),
       incideDizimo: tithe,
+      frequency,
+      referenceMonth: frequency === "ANNUAL" ? refMonth : null,
+      initialFundCents: frequency === "ANNUAL" && formFor === "new" ? (parseBRLToCents(initialFund || "0") ?? 0) : undefined,
     };
     start(async () => {
       const r = formFor === "new" ? await createRuleAction(input) : await updateRuleAction(formFor!, input, applyCurrent);
@@ -130,7 +145,9 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{r.title}{!r.active && " (pausada)"}</p>
               <p className="text-xs text-muted-foreground">
-                Todo dia {r.dayOfMonth} · {r.type === "INCOME" ? "Receita" : categories.find((c) => c.id === r.categoryId)?.name ?? "Sem categoria"}
+                {r.frequency === "ANNUAL"
+                  ? `Anual · vence em ${MONTH_NAMES[(r.referenceMonth ?? 1) - 1]}, dia ${r.dayOfMonth} · provisão ${formatBRL(monthlyProvisionCents(r.amountCents))}/mês · fundo ${formatBRL(r.fundCents)}`
+                  : `Todo dia ${r.dayOfMonth} · ${r.type === "INCOME" ? "Receita" : categories.find((c) => c.id === r.categoryId)?.name ?? "Sem categoria"}`}
               </p>
             </div>
             <p className={cn("text-sm font-semibold", r.type === "INCOME" && "text-primary")}>{formatBRL(r.amountCents)}</p>
@@ -167,7 +184,16 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
         {formFor === "new" && (
           <div className="flex gap-2">
             <button type="button" className={chip(type === "EXPENSE")} onClick={() => setType("EXPENSE")}>Despesa</button>
-            <button type="button" className={chip(type === "INCOME")} onClick={() => setType("INCOME")}>Receita</button>
+            <button type="button" className={chip(type === "INCOME")} onClick={() => { setType("INCOME"); setFrequency("MONTHLY"); }}>Receita</button>
+          </div>
+        )}
+        {formFor === "new" && type === "EXPENSE" && (
+          <div className="space-y-1.5">
+            <Label>Frequência</Label>
+            <div className="flex gap-2">
+              <button type="button" className={chip(frequency === "MONTHLY")} onClick={() => setFrequency("MONTHLY")}>Mensal</button>
+              <button type="button" className={chip(frequency === "ANNUAL")} onClick={() => setFrequency("ANNUAL")}>Anual (provisão)</button>
+            </div>
           </div>
         )}
         <div className="space-y-1.5">
@@ -176,14 +202,37 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1.5">
-            <Label htmlFor="r-amount">Valor</Label>
+            <Label htmlFor="r-amount">{frequency === "ANNUAL" ? "Valor anual" : "Valor"}</Label>
             <Input id="r-amount" inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="r-day">Dia do mês</Label>
+            <Label htmlFor="r-day">{frequency === "ANNUAL" ? "Dia do vencimento" : "Dia do mês"}</Label>
             <Input id="r-day" type="number" min={1} max={31} value={day} onChange={(e) => setDay(e.target.value)} />
           </div>
         </div>
+        {frequency === "ANNUAL" && (
+          <div className="space-y-3 rounded-md border p-3">
+            <div className="space-y-1.5">
+              <Label>Mês de vencimento</Label>
+              <div className="flex flex-wrap gap-2">
+                {MONTH_NAMES.map((n, i) => (
+                  <button key={n} type="button" className={chip(refMonth === i + 1)} onClick={() => setRefMonth(i + 1)}>{n}</button>
+                ))}
+              </div>
+            </div>
+            {formFor === "new" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="r-fund">Já guardado para isso (R$)</Label>
+                <Input id="r-fund" inputMode="decimal" placeholder="0,00" value={initialFund} onChange={(e) => setInitialFund(e.target.value)} />
+              </div>
+            )}
+            {(parseBRLToCents(amount) ?? 0) > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Provisão de {formatBRL(monthlyProvisionCents(parseBRLToCents(amount) ?? 0))} por mês (1/12) em Necessidades, guardada num fundo. No mês de vencimento o pagamento sai do fundo, sem pesar duas vezes no orçamento.
+              </p>
+            )}
+          </div>
+        )}
         {type === "EXPENSE" && (
           <div className="space-y-1.5">
             <Label>Categoria</Label>
@@ -220,7 +269,9 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
         description={
           confirm?.kind === "pause"
             ? `"${confirm.rule.title}" deixa de gerar lançamentos nos próximos meses. Você pode reativá-la depois.`
-            : `"${confirm?.rule.title ?? ""}" deixa de existir. Lançamentos já pagos permanecem no histórico.`
+            : confirm?.rule.frequency === "ANNUAL"
+              ? `"${confirm.rule.title}" deixa de existir. Se o fundo de provisão estiver zerado, ele também é removido; com saldo, continua como meta comum. Lançamentos já pagos permanecem no histórico.`
+              : `"${confirm?.rule.title ?? ""}" deixa de existir. Lançamentos já pagos permanecem no histórico.`
         }
         confirmLabel={confirm?.kind === "pause" ? "Pausar" : "Excluir"}
         destructive={confirm?.kind === "delete"}

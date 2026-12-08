@@ -7,8 +7,10 @@ import {
   computeAllocation,
   extraCashAvailableCents,
   groupUsage,
+  savingsRatePct,
   summarizeMonth,
 } from "@/lib/engines/budget-engine";
+import { netSavingsCents } from "@/lib/engines/goal-engine";
 import { formatBRL } from "@/lib/money";
 import { requireUserId } from "@/server/auth";
 import { ensureCompetence } from "@/server/competence";
@@ -37,9 +39,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const userId = await requireUserId();
 
   await ensureCompetence(userId, competence);
-  const [txs, reserve] = await Promise.all([
+  const [txs, reserve, sinkingGoals] = await Promise.all([
     getMonthTransactions(userId, competence),
     prisma.financialGoal.findFirst({ where: { userId, isEmergencyFund: true } }),
+    prisma.financialGoal.findMany({ where: { userId, isSinkingFundGoal: true }, select: { id: true } }),
   ]);
 
   const summary = summarizeMonth(txs);
@@ -55,6 +58,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       usedCents: txs.filter((t) => t.type === "EXPENSE" && t.categoryId === c.id).reduce((a, t) => a + t.amountCents, 0),
     }));
   const caixaExtra = extraCashAvailableCents(txs);
+  const savedCents = netSavingsCents(txs, new Set(sinkingGoals.map((g) => g.id)));
+  const savingsRate = savingsRatePct(savedCents, summary.rendaLiquidaCents);
   const empty = txs.length === 0;
 
   const flow = [
@@ -99,6 +104,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           tone={summary.saldoLivreCents < 0 ? "bad" : "good"}
         />
         <Kpi label="Renda alocável (base 50/30/20)" value={formatBRL(allocation.baseCents)} hint="Salário após o dízimo" />
+        <Kpi
+          label="Taxa de poupança real"
+          value={`${savingsRate.toFixed(1).replace(".", ",")}%`}
+          hint={`Meta 20% · guardado ${formatBRL(savedCents)}`}
+          tone={savingsRate >= 20 ? "good" : undefined}
+        />
         <Kpi label="Caixa extra disponível" value={formatBRL(caixaExtra)} hint={caixaExtra === 0 ? "Nada a direcionar" : "Renda extra recebida"} />
       </div>
 

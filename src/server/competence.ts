@@ -3,6 +3,9 @@ import { prisma } from "@/lib/db";
 import { currentCompetence, fromDbDate, toDbDate } from "@/lib/competence";
 import { planTitheSync, projectRecurring } from "@/lib/engines/projection-engine";
 import type { RuleInput, TxDraft } from "@/lib/engines/types";
+import { projectAnnualRules } from "@/server/annual-core";
+import { projectDebtInstallments } from "@/server/debts-core";
+import { projectGoalContributions } from "@/server/goals-core";
 import { refreshEmergencyReserve } from "@/server/reserve";
 
 type Db = Prisma.TransactionClient;
@@ -63,7 +66,7 @@ export async function syncTithe(db: Db, userId: string, competence: string) {
 export async function ensureCompetence(userId: string, competence: string) {
   await prisma.$transaction(async (db) => {
     const alreadyProjected = await db.transaction.count({
-      where: { userId, competence, recurringRuleId: { not: null } },
+      where: { userId, competence, recurringRuleId: { not: null }, recurringRule: { is: { frequency: "MONTHLY" } } },
     });
 
     if (alreadyProjected === 0) {
@@ -80,5 +83,8 @@ export async function ensureCompetence(userId: string, competence: string) {
 
     await syncTithe(db, userId, competence);
     if (competence === currentCompetence()) await refreshEmergencyReserve(db, userId, competence);
+    await projectGoalContributions(db, userId, competence);
+    await projectDebtInstallments(db, userId, competence);
+    await projectAnnualRules(db, userId, competence);
   });
 }

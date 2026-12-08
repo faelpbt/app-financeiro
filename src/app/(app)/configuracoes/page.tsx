@@ -12,8 +12,9 @@ export default async function ConfiguracoesPage() {
     prisma.userSettings.findUnique({ where: { userId } }),
     getCategories(userId),
     prisma.recurringRule.findMany({
-      where: { userId, frequency: "MONTHLY" },
-      orderBy: [{ type: "asc" }, { dayOfMonth: "asc" }],
+      where: { userId },
+      orderBy: [{ frequency: "asc" }, { type: "asc" }, { dayOfMonth: "asc" }],
+      include: { linkedGoal: { select: { currentAmountCents: true } } },
     }),
   ]);
   if (!settings) return null;
@@ -37,6 +38,9 @@ export default async function ConfiguracoesPage() {
               dayOfMonth: r.dayOfMonth,
               active: r.active,
               incideDizimo: r.incideDizimo,
+              frequency: r.frequency,
+              referenceMonth: r.referenceMonth,
+              fundCents: r.linkedGoal?.currentAmountCents ?? 0,
             }))}
             categories={categories}
           />

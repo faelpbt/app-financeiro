@@ -24,6 +24,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     select: { id: true, name: true, closingDay: true },
   });
 
+  const goals = await prisma.financialGoal.findMany({
+    where: { userId: user.id, status: "ACTIVE", isSinkingFundGoal: false },
+    orderBy: [{ isEmergencyFund: "desc" }, { title: "asc" }],
+    select: { id: true, title: true },
+  });
+
   return (
     <div className="min-h-screen md:flex">
       <aside className="hidden w-60 shrink-0 flex-col justify-between border-r bg-card p-4 md:flex">
@@ -57,7 +63,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
 
       <BottomNav />
-      <QuickAdd categories={categories} cards={cards} />
+      <QuickAdd categories={categories} cards={cards} goals={goals} />
     </div>
   );
 }

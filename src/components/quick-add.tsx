@@ -20,6 +20,11 @@ export interface CategoryOption {
   defaultBudgetGroup: "TITHE" | "NEEDS" | "LIFESTYLE" | "GOALS";
 }
 
+export interface GoalOption {
+  id: string;
+  title: string;
+}
+
 export interface CardOption {
   id: string;
   name: string;
@@ -50,7 +55,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 }
 
 /** Botão flutuante (FAB) + lançamento rápido: valor, categoria e pagamento (RF03). */
-export function QuickAdd({ categories, cards = [] }: { categories: CategoryOption[]; cards?: CardOption[] }) {
+export function QuickAdd({ categories, cards = [], goals = [] }: { categories: CategoryOption[]; cards?: CardOption[]; goals?: GoalOption[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -69,6 +74,8 @@ export function QuickAdd({ categories, cards = [] }: { categories: CategoryOptio
   const [date, setDate] = useState("");
   const [paid, setPaid] = useState(true);
   const [incideDizimo, setIncideDizimo] = useState(true);
+  const [directGoalId, setDirectGoalId] = useState<string | null>(null);
+  const [directAmount, setDirectAmount] = useState("");
 
   const expenseCategories = categories.filter((c) => c.defaultBudgetGroup !== "TITHE");
 
@@ -86,6 +93,8 @@ export function QuickAdd({ categories, cards = [] }: { categories: CategoryOptio
     setTitle("");
     setPaid(true);
     setShowMore(false);
+    setDirectGoalId(null);
+    setDirectAmount("");
   }
 
   function save() {
@@ -96,6 +105,15 @@ export function QuickAdd({ categories, cards = [] }: { categories: CategoryOptio
     const finalTitle =
       title.trim() ||
       (type === "INCOME" ? (source === "FIXED_SALARY" ? "Salário" : "Renda extra") : (categoryName ?? "Despesa"));
+
+    const netCents = amountCents - (incideDizimo ? Math.round((amountCents * 10) / 100) : 0);
+    let directToGoal: { goalId: string; amountCents: number } | undefined;
+    if (type === "INCOME" && source === "EXTRA_INCOME" && paid && directGoalId) {
+      const direct = directAmount.trim() ? parseBRLToCents(directAmount) : netCents;
+      if (!direct || direct <= 0) return setError("Informe o valor a direcionar.");
+      if (direct > netCents) return setError(`O valor direcionado passa do líquido (${formatBRL(netCents)}).`);
+      directToGoal = { goalId: directGoalId, amountCents: direct };
+    }
 
     const isCard = type === "EXPENSE" && method === "CREDIT_CARD";
     if (isCard && !(cardId ?? cards[0]?.id)) return setError("Cadastre um cartão em Cartões antes de lançar.");
@@ -128,6 +146,7 @@ export function QuickAdd({ categories, cards = [] }: { categories: CategoryOptio
         paid,
         incomeSource: type === "INCOME" ? source : undefined,
         incideDizimo: type === "INCOME" ? incideDizimo : undefined,
+        directToGoal,
       });
       if (!result.ok) return setError(result.error);
       reset();
@@ -260,6 +279,34 @@ export function QuickAdd({ categories, cards = [] }: { categories: CategoryOptio
               </label>
             )}
 
+            {type === "INCOME" && source === "EXTRA_INCOME" && paid && goals.length > 0 && (
+              <div className="space-y-2 rounded-md border p-3">
+                <Label>Direcionar para uma meta?</Label>
+                <div className="flex flex-wrap gap-2">
+                  {goals.map((g) => (
+                    <Chip key={g.id} active={directGoalId === g.id} onClick={() => setDirectGoalId(directGoalId === g.id ? null : g.id)}>
+                      {g.title}
+                    </Chip>
+                  ))}
+                </div>
+                {directGoalId && (
+                  <div className="space-y-1">
+                    <Input
+                      inputMode="decimal"
+                      aria-label="Valor a direcionar"
+                      placeholder={(() => {
+                        const a = parseBRLToCents(amount) ?? 0;
+                        return centsPlaceholder(a - (incideDizimo ? Math.round((a * 10) / 100) : 0));
+                      })()}
+                      value={directAmount}
+                      onChange={(e) => setDirectAmount(e.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">Em branco = todo o valor líquido (já descontado o dízimo).</p>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button type="button" className="text-sm text-muted-foreground underline-offset-4 hover:underline" onClick={() => setShowMore(!showMore)}>
               {showMore ? "Menos opções" : "Mais opções"}
             </button>
@@ -297,6 +344,10 @@ export function QuickAdd({ categories, cards = [] }: { categories: CategoryOptio
       )}
     </>
   );
+}
+
+function centsPlaceholder(cents: number) {
+  return cents > 0 ? (cents / 100).toFixed(2).replace(".", ",") : "0,00";
 }
 
 function CardPreview({

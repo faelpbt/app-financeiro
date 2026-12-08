@@ -5,9 +5,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { currentCompetence, toDbDate } from "@/lib/competence";
+import { goalStatusFor } from "@/lib/engines/goal-engine";
 import { projectRecurring, dueDateFor } from "@/lib/engines/projection-engine";
+import { monthlyProvisionCents } from "@/lib/engines/sinking-engine";
 import type { RuleInput } from "@/lib/engines/types";
 import { requireUserId } from "@/server/auth";
+import { materializeAnnual } from "@/server/annual-core";
 import { draftToCreateData, syncTithe } from "@/server/competence";
 import type { ActionResult } from "@/server/transactions";
 
@@ -22,9 +25,14 @@ const ruleSchema = z.object({
   categoryId: z.string().uuid().nullable(),
   dayOfMonth: z.number().int().min(1).max(31),
   incideDizimo: z.boolean(),
+  /** ANNUAL = despesa sazonal/anual com fundo de provisão (RN16). */
+  frequency: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
+  referenceMonth: z.number().int().min(1).max(12).nullable().optional(),
+  /** Saldo que já existe guardado para a despesa anual (só na criação). */
+  initialFundCents: z.number().int().min(0).optional(),
 });
 
-export type RuleFormInput = z.infer<typeof ruleSchema>;
+export type RuleFormInput = z.input<typeof ruleSchema>;
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -43,6 +51,7 @@ async function openCompetencesFromNow(db: Db, userId: string): Promise<string[]>
 async function materializeRule(db: Db, userId: string, ruleId: string) {
   const rule = await db.recurringRule.findFirst({ where: { id: ruleId, userId } });
   if (!rule || !rule.active) return;
+  if (rule.frequency === "ANNUAL") return materializeAnnual(db, userId, ruleId);
   const competences = await openCompetencesFromNow(db, userId);
   for (const competence of competences) {
     const exists = await db.transaction.count({ where: { userId, competence, recurringRuleId: ruleId } });
@@ -88,6 +97,46 @@ export async function createRuleAction(input: RuleFormInput): Promise<ActionResu
   const d = parsed.data;
   if (!(await checkCategory(userId, d.categoryId))) return { ok: false, error: "Categoria não encontrada." };
 
+  if (d.frequency === "ANNUAL") {
+    if (d.type !== "EXPENSE") return { ok: false, error: "Só despesas podem ser anuais." };
+    if (!d.referenceMonth) return { ok: false, error: "Informe o mês de vencimento." };
+    const initial = d.initialFundCents ?? 0;
+    await prisma.$transaction(async (db) => {
+      const fund = await db.financialGoal.create({
+        data: {
+          userId,
+          title: `Provisão: ${d.title}`.slice(0, 60),
+          targetAmountCents: d.amountCents,
+          currentAmountCents: initial,
+          monthlyContributionCents: monthlyProvisionCents(d.amountCents),
+          status: goalStatusFor(initial, d.amountCents),
+          isSinkingFundGoal: true,
+          isTargetAuto: false,
+        },
+      });
+      const rule = await db.recurringRule.create({
+        data: {
+          userId,
+          title: d.title,
+          amountCents: d.amountCents,
+          type: "EXPENSE",
+          budgetGroup: d.budgetGroup,
+          paymentMethod: d.paymentMethod,
+          categoryId: d.categoryId,
+          dayOfMonth: d.dayOfMonth,
+          frequency: "ANNUAL",
+          referenceMonth: d.referenceMonth,
+          isSinkingFund: true,
+          linkedGoalId: fund.id,
+          incideDizimo: false,
+        },
+      });
+      await materializeAnnual(db, userId, rule.id);
+    });
+    refresh();
+    return { ok: true };
+  }
+
   await prisma.$transaction(async (db) => {
     const rule = await db.recurringRule.create({
       data: {
@@ -122,6 +171,44 @@ export async function updateRuleAction(
   if (!rule) return { ok: false, error: "Conta fixa não encontrada." };
   if (rule.type !== d.type) return { ok: false, error: "Não é possível trocar entre receita e despesa." };
   if (!(await checkCategory(userId, d.categoryId))) return { ok: false, error: "Categoria não encontrada." };
+
+  if (rule.frequency === "ANNUAL") {
+    if (!d.referenceMonth) return { ok: false, error: "Informe o mês de vencimento." };
+    await prisma.$transaction(async (db) => {
+      await db.recurringRule.update({
+        where: { id },
+        data: {
+          title: d.title,
+          amountCents: d.amountCents,
+          budgetGroup: d.budgetGroup,
+          paymentMethod: d.paymentMethod,
+          categoryId: d.categoryId,
+          dayOfMonth: d.dayOfMonth,
+          referenceMonth: d.referenceMonth,
+        },
+      });
+      if (rule.linkedGoalId) {
+        const fund = await db.financialGoal.findUnique({ where: { id: rule.linkedGoalId } });
+        if (fund) {
+          await db.financialGoal.update({
+            where: { id: fund.id },
+            data: {
+              title: `Provisão: ${d.title}`.slice(0, 60),
+              targetAmountCents: d.amountCents,
+              monthlyContributionCents: monthlyProvisionCents(d.amountCents),
+              status: goalStatusFor(fund.currentAmountCents, d.amountCents),
+            },
+          });
+        }
+      }
+      // Provisões/pagamentos pendentes são refeitos com os novos dados; os pagos ficam no histórico.
+      const pending = await pendingToTouch(db, userId, id, applyToCurrentPending);
+      if (pending.length > 0) await db.transaction.deleteMany({ where: { id: { in: pending.map((p) => p.id) } } });
+      await materializeAnnual(db, userId, id);
+    });
+    refresh();
+    return { ok: true };
+  }
 
   await prisma.$transaction(async (db) => {
     const isIncome = rule.type === "INCOME";
@@ -198,8 +285,18 @@ export async function deleteRuleAction(id: string, applyToCurrentPending: boolea
     if (pending.length > 0) {
       await db.transaction.deleteMany({ where: { id: { in: pending.map((p) => p.id) } } });
     }
-    // Os lançamentos já pagos ficam no histórico (recurring_rule_id vira NULL).
+    // Fundo zerado some junto com a conta; com saldo, continua como meta comum para não perder o dinheiro
+    // guardado. O histórico pago permanece (recurring_rule_id e goal_id viram NULL).
     await db.recurringRule.delete({ where: { id } });
+    if (rule.frequency === "ANNUAL" && rule.linkedGoalId) {
+      const fund = await db.financialGoal.findUnique({ where: { id: rule.linkedGoalId } });
+      if (fund && fund.currentAmountCents <= 0) {
+        await db.transaction.deleteMany({ where: { userId, goalId: fund.id, status: "PENDING" } });
+        await db.financialGoal.delete({ where: { id: fund.id } });
+      } else if (fund) {
+        await db.financialGoal.update({ where: { id: fund.id }, data: { isSinkingFundGoal: false } });
+      }
+    }
     if (rule.type === "INCOME") {
       for (const c of new Set(pending.map((p) => p.competence))) await syncTithe(db, userId, c);
     }
