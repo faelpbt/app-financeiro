@@ -100,7 +100,7 @@ export function TransactionRow({ tx, categories }: { tx: MonthTx; categories: Ed
       </button>
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{tx.title}</p>
+        <p className="truncate text-sm font-bold">{tx.title}</p>
         <p className="text-xs text-muted-foreground">
           {day} · {tx.installmentTotal ? `${tx.installmentCurrent}/${tx.installmentTotal} · ` : ""}
           {tx.categoryName ?? (isTithe ? "Dízimo automático" : isIncome ? (tx.incomeSource === "EXTRA_INCOME" ? "Renda extra" : "Salário") : "Sem categoria")} · {tx.cardName ?? METHOD_LABEL[tx.paymentMethod]}
@@ -129,7 +129,7 @@ export function TransactionRow({ tx, categories }: { tx: MonthTx; categories: Ed
         {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
       </div>
 
-      <p className={cn("pt-0.5 text-sm font-semibold", isIncome || isRefund ? "text-primary" : "text-foreground")}>
+      <p className={cn("pt-0.5 text-sm font-extrabold", isIncome || isRefund ? "text-mint" : "text-foreground")}>
         {isIncome || isRefund ? "+" : "−"} {formatBRL(Math.abs(tx.amountCents))}
       </p>
       <div className="-mr-2 -mt-1 w-9">{menu.length > 0 && <ActionMenu items={menu} label={`Ações de ${tx.title}`} />}</div>

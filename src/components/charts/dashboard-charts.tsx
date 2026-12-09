@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { tooltipStyle } from "@/components/charts/tooltip-style";
 import { formatBRL } from "@/lib/money";
 
 const brl = (v: unknown) => formatBRL(Number(v));
@@ -29,7 +30,7 @@ export function FlowChart({ data }: { data: FlowDatum[] }) {
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <XAxis dataKey="name" tickLine={false} axisLine={false} fontSize={12} />
           <YAxis hide />
-          <Tooltip formatter={brl} cursor={{ fill: "transparent" }} />
+          <Tooltip {...tooltipStyle} formatter={brl} cursor={{ fill: "transparent" }} />
           <Bar dataKey="value" radius={[6, 6, 0, 0]}>
             {data.map((d) => (
               <Cell key={d.name} fill={d.color} />
@@ -62,7 +63,7 @@ export function SplitChart({ data }: { data: SplitDatum[] }) {
               <Cell key={d.name} fill={d.color} />
             ))}
           </Pie>
-          <Tooltip formatter={brl} />
+          <Tooltip {...tooltipStyle} formatter={brl} />
         </PieChart>
       </ResponsiveContainer>
     </div>

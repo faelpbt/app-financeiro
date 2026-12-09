@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { MonthNav } from "@/components/month-nav";
 import { ExtratoList } from "@/components/extrato-list";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,16 +20,17 @@ export default async function TransacoesPage({ searchParams }: { searchParams: P
   const s = summarizeMonth(txs);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <>
+      <PageHeader title="Transações" />
+    <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Extrato</h1>
         <MonthNav competence={competence} basePath="/transacoes" />
       </div>
 
-      <div className="grid grid-cols-3 gap-3 text-center">
-        <Card><CardContent className="p-3"><p className="text-xs text-muted-foreground">Receitas</p><p className="text-sm font-semibold text-primary">{formatBRL(s.receitaTotalCents)}</p></CardContent></Card>
-        <Card><CardContent className="p-3"><p className="text-xs text-muted-foreground">Saídas</p><p className="text-sm font-semibold">{formatBRL(s.saidasCents + s.dizimoCents)}</p></CardContent></Card>
-        <Card><CardContent className="p-3"><p className="text-xs text-muted-foreground">Saldo livre</p><p className="text-sm font-semibold">{formatBRL(s.saldoLivreCents)}</p></CardContent></Card>
+      <div className="grid grid-cols-3 gap-3 text-left">
+        <Card><CardContent className="p-3"><p className="text-xs font-semibold text-muted-foreground">Entradas</p><p className="text-base font-extrabold text-mint">{formatBRL(s.receitaTotalCents)}</p></CardContent></Card>
+        <Card><CardContent className="p-3"><p className="text-xs font-semibold text-muted-foreground">Saídas</p><p className="text-base font-extrabold">{formatBRL(s.saidasCents + s.dizimoCents)}</p></CardContent></Card>
+        <Card><CardContent className="p-3"><p className="text-xs font-semibold text-muted-foreground">Pendentes</p><p className="text-base font-extrabold">{txs.filter((t) => t.status === "PENDING").length}</p></CardContent></Card>
       </div>
 
       <Card>
@@ -37,5 +39,6 @@ export default async function TransacoesPage({ searchParams }: { searchParams: P
         </CardContent>
       </Card>
     </div>
+    </>
   );
 }

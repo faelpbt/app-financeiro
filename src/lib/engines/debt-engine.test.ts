@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  cardDebtDrafts,
   debtEndCompetence,
-  derivedInstallments,
   installmentAmountFor,
   debtPaidDelta,
   debtProgress,
@@ -35,14 +35,6 @@ describe("debt-engine", () => {
     expect(p.completed).toBe(true);
   });
 
-  it("mantém o total fixo: parcela maior reduz a quantidade de parcelas", () => {
-    expect(derivedInstallments(60000, 10000, 0)).toBe(6);
-    expect(derivedInstallments(60000, 12000, 0)).toBe(5);
-    expect(derivedInstallments(60000, 25000, 0)).toBe(3);
-    expect(derivedInstallments(60000, 12000, 1)).toBe(5);
-    expect(derivedInstallments(60000, 10000, 6)).toBe(6);
-  });
-
   it("a última parcela leva o resto", () => {
     const d = { totalAmountCents: 60000, installmentAmountCents: 25000, totalInstallments: 3 };
     expect(installmentAmountFor(d, 1)).toBe(25000);
@@ -67,5 +59,28 @@ describe("debt-engine", () => {
     expect(shouldProjectInstallment(d, "2026-12")).toBe(4);
     expect(shouldProjectInstallment(d, "2027-03")).toBeNull(); // além do fim
     expect(shouldProjectInstallment({ ...d, status: "PAID" }, "2026-12")).toBeNull();
+  });
+});
+
+describe("cardDebtDrafts", () => {
+  const debt = { totalAmountCents: 100000, installmentAmountCents: 33000, totalInstallments: 4, paidInstallments: 0, startCompetence: "2026-12" };
+  const card = { closingDay: 20, dueDay: 28 };
+
+  it("lança todas as parcelas em competências consecutivas e a última leva o resto", () => {
+    const d = cardDebtDrafts(debt, card);
+    expect(d.map((x) => x.competence)).toEqual(["2026-12", "2027-01", "2027-02", "2027-03"]);
+    expect(d.map((x) => x.amountCents)).toEqual([33000, 33000, 33000, 1000]);
+    expect(d.reduce((a, x) => a + x.amountCents, 0)).toBe(100000);
+  });
+
+  it("pula as parcelas já pagas", () => {
+    const d = cardDebtDrafts({ ...debt, paidInstallments: 2 }, card);
+    expect(d.map((x) => x.n)).toEqual([3, 4]);
+    expect(d[0].competence).toBe("2027-02");
+  });
+
+  it("vencimento segue o cartão: vence no mês seguinte quando o vencimento é antes do fechamento", () => {
+    const d = cardDebtDrafts({ ...debt, totalInstallments: 1, totalAmountCents: 33000 }, { closingDay: 25, dueDay: 5 });
+    expect(d[0].dueDate).toBe("2027-01-05");
   });
 });

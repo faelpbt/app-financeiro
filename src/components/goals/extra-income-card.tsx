@@ -127,7 +127,7 @@ export function ExtraIncomeCard({ goal, stats }: { goal: ExtraIncomeGoalView | n
               scroll={false}
               className={cn(
                 "rounded-full border px-3 py-1 text-sm",
-                stats.period === p ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent",
+                stats.period === p ? "border-brand bg-brand font-semibold text-white" : "bg-background hover:bg-accent",
               )}
             >
               {PERIOD_LABEL[p]}
@@ -142,7 +142,7 @@ export function ExtraIncomeCard({ goal, stats }: { goal: ExtraIncomeGoalView | n
               <span className="text-muted-foreground">meta {formatBRL(stats.targetCents)}</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary" style={{ width: `${barPct}%` }} />
+              <div className="bar-grow h-full rounded-full bg-primary" style={{ width: `${barPct}%` }} />
             </div>
             <div className="mt-1 flex justify-between text-xs text-muted-foreground">
               <span>{stats.achievementPct}% da meta</span>
@@ -197,7 +197,7 @@ export function ExtraIncomeCard({ goal, stats }: { goal: ExtraIncomeGoalView | n
                 onClick={() => setMode(m)}
                 className={cn(
                   "rounded-full border px-3 py-1.5 text-sm",
-                  mode === m ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent",
+                  mode === m ? "border-brand bg-brand font-semibold text-white" : "bg-background hover:bg-accent",
                 )}
               >
                 {label}

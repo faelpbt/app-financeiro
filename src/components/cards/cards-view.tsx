@@ -2,9 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CreditCard as CardIcon, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { ChevronDown, CreditCard as CardIcon, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { TransactionRow } from "@/components/transaction-row";
 import type { EditCategory } from "@/components/edit-transaction";
+import { Carousel } from "@/components/ui/carousel";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -95,6 +96,16 @@ export function CardsView({
     });
   }
 
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  function toggle(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   function run(action: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) {
     setError(null);
     start(async () => {
@@ -119,89 +130,98 @@ export function CardsView({
         </Card>
       )}
 
-      {cards.map((c) => {
-        const usedPct = c.limitCents > 0 ? Math.min(100, Math.max(0, Math.round((c.unpaidCents / c.limitCents) * 100))) : 0;
-        const over = c.availableCents < 0;
-        const status = c.invoiceTxs.length === 0 ? "Sem lançamentos" : c.invoicePaid ? "Paga" : "Em aberto";
-        return (
-          <section key={c.id} className={cn("space-y-3", !c.active && "opacity-60")}>
-            {/* Cartão */}
-            <div className="rounded-2xl bg-gradient-to-br from-primary to-primary/70 p-5 text-primary-foreground shadow-sm">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="flex items-center gap-2 text-base font-semibold">
-                    <CardIcon className="h-5 w-5" /> {c.name}
-                    {!c.active && <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-normal">desativado</span>}
-                  </p>
-                  <p className="mt-0.5 text-xs opacity-80">Fecha dia {c.closingDay} · vence dia {c.dueDay}</p>
+      <Carousel>
+        {cards.map((c) => {
+          const usedPct = c.limitCents > 0 ? Math.min(100, Math.max(0, Math.round((c.unpaidCents / c.limitCents) * 100))) : 0;
+          const over = c.availableCents < 0;
+          const status = c.invoiceTxs.length === 0 ? "Sem lançamentos" : c.invoicePaid ? "Paga" : "Em aberto";
+          const isOpen = expanded.has(c.id);
+          return (
+            <section key={c.id} className={cn("flex flex-col overflow-hidden rounded-2xl border bg-card", !c.active && "opacity-60")}>
+              {/* Cartão */}
+              <div className="bg-gradient-to-br from-brand to-[#2f6d6e] p-4 text-white">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-2 truncate text-sm font-bold">
+                      <CardIcon className="h-4 w-4 shrink-0" /> <span className="truncate">{c.name}</span>
+                      {!c.active && <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-normal">desativado</span>}
+                    </p>
+                    <p className="mt-0.5 text-xs opacity-80">Fecha dia {c.closingDay} · vence dia {c.dueDay}</p>
+                  </div>
+                  <ActionMenu
+                    light
+                    label={`Ações do cartão ${c.name}`}
+                    items={[
+                      { label: "Editar cartão", icon: <Pencil className="h-4 w-4" />, onClick: () => openForm(c) },
+                      {
+                        label: c.active ? "Desativar cartão" : "Reativar cartão",
+                        icon: <Power className="h-4 w-4" />,
+                        onClick: () => run(() => setCardActiveAction(c.id, !c.active)),
+                      },
+                      { label: "Excluir cartão", icon: <Trash2 className="h-4 w-4" />, destructive: true, onClick: () => setDeleting(c) },
+                    ]}
+                  />
                 </div>
-                <ActionMenu
-                  light
-                  label={`Ações do cartão ${c.name}`}
-                  items={[
-                    { label: "Editar cartão", icon: <Pencil className="h-4 w-4" />, onClick: () => openForm(c) },
-                    {
-                      label: c.active ? "Desativar cartão" : "Reativar cartão",
-                      icon: <Power className="h-4 w-4" />,
-                      onClick: () => run(() => setCardActiveAction(c.id, !c.active)),
-                    },
-                    { label: "Excluir cartão", icon: <Trash2 className="h-4 w-4" />, destructive: true, onClick: () => setDeleting(c) },
-                  ]}
-                />
+                <p className="mt-3 text-xs opacity-80">Limite real disponível</p>
+                <p className={cn("text-2xl font-extrabold tracking-tight", over && "text-red-200")}>{formatBRL(c.availableCents)}</p>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/25">
+                  <div className="bar-grow h-full rounded-full bg-white" style={{ width: `${usedPct}%` }} />
+                </div>
+                <div className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-[11px] opacity-90">
+                  <span>Em aberto {formatBRL(c.unpaidCents)} de {formatBRL(c.limitCents)}</span>
+                  {c.futureCents > 0 && <span>Futuras {formatBRL(c.futureCents)}</span>}
+                </div>
               </div>
-              <p className="mt-5 text-xs opacity-80">Limite disponível</p>
-              <p className={cn("text-3xl font-semibold tracking-tight", over && "text-red-200")}>{formatBRL(c.availableCents)}</p>
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/25">
-                <div className="h-full rounded-full bg-white" style={{ width: `${usedPct}%` }} />
-              </div>
-              <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-xs opacity-90">
-                <span>Em aberto {formatBRL(c.unpaidCents)} de {formatBRL(c.limitCents)}</span>
-                {c.futureCents > 0 && <span>Parcelas futuras {formatBRL(c.futureCents)}</span>}
-              </div>
-            </div>
 
-            {/* Fatura do mês */}
-            <Card>
-              <CardContent className="space-y-3 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* Fatura do mês */}
+              <div className="flex flex-1 flex-col gap-2 p-3">
+                <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-xs text-muted-foreground">Fatura de {monthName} · vence {fmtDate(c.invoiceDueDate)}</p>
-                    <p className="text-xl font-semibold">{formatBRL(c.invoiceCents)}</p>
+                    <p className="text-[11px] text-muted-foreground">Fatura de {monthName} · vence {fmtDate(c.invoiceDueDate)}</p>
+                    <p className="text-lg font-extrabold">{formatBRL(c.invoiceCents)}</p>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={cn(
-                        "rounded-full px-2.5 py-1 text-xs font-medium",
-                        c.invoiceTxs.length === 0 ? "bg-muted text-muted-foreground" : c.invoicePaid ? "bg-primary/10 text-primary" : "bg-amber-100 text-amber-800",
-                      )}
-                    >
-                      {status}
-                    </span>
-                    {c.invoiceTxs.length > 0 && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={c.invoicePaid ? "outline" : "default"}
-                        disabled={pending}
-                        onClick={() => run(() => setInvoicePaidAction(c.id, competence, !c.invoicePaid))}
-                      >
-                        {c.invoicePaid ? "Desfazer pagamento" : "Marcar como paga"}
-                      </Button>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                      c.invoiceTxs.length === 0 ? "bg-muted text-muted-foreground" : c.invoicePaid ? "bg-mint/10 text-mint" : "bg-coral/10 text-coral",
                     )}
-                  </div>
+                  >
+                    {status}
+                  </span>
                 </div>
                 {c.invoiceTxs.length > 0 && (
-                  <ul className="divide-y border-t">
-                    {c.invoiceTxs.map((tx) => (
-                      <TransactionRow key={tx.id} tx={tx} categories={categories} />
-                    ))}
-                  </ul>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={c.invoicePaid ? "outline" : "destructive"}
+                      disabled={pending}
+                      onClick={() => run(() => setInvoicePaidAction(c.id, competence, !c.invoicePaid))}
+                    >
+                      {c.invoicePaid ? "Desfazer pagamento" : `Pagar fatura · libera ${formatBRL(c.invoiceCents)}`}
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => toggle(c.id)}
+                      className="flex items-center justify-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                    >
+                      {isOpen ? "Ocultar lançamentos" : `Ver lançamentos (${c.invoiceTxs.length})`}
+                      <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isOpen && "rotate-180")} />
+                    </button>
+                    {isOpen && (
+                      <ul className="divide-y border-t">
+                        {c.invoiceTxs.map((tx) => (
+                          <TransactionRow key={tx.id} tx={tx} categories={categories} />
+                        ))}
+                      </ul>
+                    )}
+                  </>
                 )}
-              </CardContent>
-            </Card>
-          </section>
-        );
-      })}
+              </div>
+            </section>
+          );
+        })}
+      </Carousel>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 

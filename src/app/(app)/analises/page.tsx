@@ -1,5 +1,7 @@
+import { Donut } from "@/components/home/donut";
 import Link from "next/link";
 import { RankBars, fmtPct } from "@/components/analises/rank-bars";
+import { PageHeader } from "@/components/page-header";
 import { MonthNav } from "@/components/month-nav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { addMonths, competenceLabel, currentCompetence, isValidCompetence } from "@/lib/competence";
@@ -11,9 +13,10 @@ import { requireUserId } from "@/server/auth";
 import { ensureCompetence } from "@/server/competence";
 import { getTransactionsForCompetences } from "@/server/month";
 
+const DONUT_COLORS = ["#e0483b", "#e88a17", "#2f6fde", "#8a63c7", "#0f9f7e"];
 const VIEWS: PeriodView[] = ["MONTH", "QUARTER", "SEMESTER", "YEAR"];
 const chip = (active: boolean) =>
-  cn("rounded-full border px-3 py-1.5 text-sm transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent");
+  cn("rounded-full border px-3 py-1.5 text-sm transition-colors", active ? "border-brand bg-brand font-semibold text-white" : "bg-background hover:bg-accent");
 
 function cap(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -63,9 +66,10 @@ export default async function AnalisesPage({
   const showYear = comps.length > 1;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <>
+      <PageHeader title="Análises" />
+    <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Análise de gastos</h1>
         <MonthNav competence={competence} basePath={`/analises?p=${view}&v=${by}`} />
       </div>
 
@@ -81,36 +85,70 @@ export default async function AnalisesPage({
         </div>
       </div>
 
-      <Card>
-        <CardContent className="space-y-1 p-4">
-          <p className="text-xs text-muted-foreground">{periodLabel}</p>
-          <p className="text-lg font-semibold">{formatBRL(ranking.totalCents)} em gastos variáveis</p>
-          <p className="text-xs text-muted-foreground">
-            {ranking.count} {ranking.count === 1 ? "lançamento" : "lançamentos"} ·{" "}
-            {totalVariation === null
-              ? `sem gastos no ${prevLabel} para comparar`
-              : `${totalVariation > 0 ? "+" : totalVariation < 0 ? "−" : ""}${fmtPct(Math.abs(totalVariation))} sobre o ${prevLabel} (${formatBRL(prevTotal)})`}
-          </p>
-          <p className="pt-1 text-xs text-muted-foreground">
-            Não entram contas fixas, parcelas de dívidas e do cartão, aportes em metas nem o dízimo.
-          </p>
-        </CardContent>
-      </Card>
+      <div className="grid gap-4 lg:grid-cols-[2fr_3fr]">
+        <Card className="self-start">
+          <CardContent className="space-y-4 p-5">
+            <div className="flex flex-col items-center gap-5 sm:flex-row">
+              <Donut
+                size={140}
+                segments={[
+                  ...ranking.items.slice(0, 5).map((i, n) => ({ value: i.totalCents, color: DONUT_COLORS[n] })),
+                  { value: ranking.items.slice(5).reduce((a, i) => a + i.totalCents, 0), color: "#8a9b96" },
+                ]}
+              >
+                <div>
+                  <p className="text-lg font-extrabold leading-tight">{formatBRL(ranking.totalCents).replace(/,\d\d$/, "")}</p>
+                  <p className="text-xs text-muted-foreground">variáveis</p>
+                </div>
+              </Donut>
+              <ul className="w-full space-y-1.5 text-sm">
+                {ranking.items.slice(0, 5).map((i, n) => (
+                  <li key={i.key} className="flex items-center justify-between gap-2">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold">
+                      <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: DONUT_COLORS[n] }} />
+                      <span className="truncate">{i.label}</span>
+                    </span>
+                    <span className="font-extrabold">{Math.round(i.sharePct)}%</span>
+                  </li>
+                ))}
+                {ranking.items.length > 5 && (
+                  <li className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-muted-foreground"><span className="size-2.5 rounded-full bg-[#dfe6e3]" />Outros</span>
+                    <span className="font-extrabold">{Math.round(ranking.items.slice(5).reduce((a, i) => a + i.sharePct, 0))}%</span>
+                  </li>
+                )}
+              </ul>
+            </div>
+            <div className="space-y-1 border-t pt-3">
+              <p className="text-xs text-muted-foreground">{periodLabel}</p>
+              <p className="text-xs text-muted-foreground">
+                {ranking.count} {ranking.count === 1 ? "lançamento" : "lançamentos"} ·{" "}
+                {totalVariation === null
+                  ? `sem gastos no ${prevLabel} para comparar`
+                  : `${totalVariation > 0 ? "+" : totalVariation < 0 ? "−" : ""}${fmtPct(Math.abs(totalVariation))} sobre o ${prevLabel} (${formatBRL(prevTotal)})`}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Só gastos variáveis à vista. Fora: contas recorrentes, parcelas de dívidas, compras parceladas, aportes e dízimo.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">{by === "item" ? "Maiores gastos por item" : "Maiores gastos por categoria"}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {ranking.items.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              Nenhum gasto variável neste período. Despesas avulsas (Pix, débito, dinheiro e cartão à vista) aparecem aqui.
-            </p>
-          ) : (
-            <RankBars items={ranking.items} hrefFor={(i) => qs({ k: i.key })} activeKey={active?.key} />
-          )}
-        </CardContent>
-      </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle>Ranking de ofensores</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {ranking.items.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Nenhum gasto variável neste período. Despesas avulsas (Pix, débito, dinheiro e cartão à vista) aparecem aqui.
+              </p>
+            ) : (
+              <RankBars items={ranking.items} hrefFor={(i) => qs({ k: i.key })} activeKey={active?.key} />
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       {active && (
         <Card>
@@ -138,5 +176,6 @@ export default async function AnalisesPage({
         </Card>
       )}
     </div>
+    </>
   );
 }

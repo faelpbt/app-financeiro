@@ -45,7 +45,7 @@ export function RankBars({
               <span className="shrink-0 text-sm font-semibold">{formatBRL(item.totalCents)}</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary" style={{ width: `${(item.totalCents / max) * 100}%` }} />
+              <div className="bar-grow h-full rounded-full bg-primary" style={{ width: `${(item.totalCents / max) * 100}%` }} />
             </div>
             {!compact && (
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 text-xs text-muted-foreground">

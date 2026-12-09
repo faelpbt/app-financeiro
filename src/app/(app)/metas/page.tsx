@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header";
 import { ExtraIncomeCard, type ExtraIncomeStats } from "@/components/goals/extra-income-card";
 import { GoalsView, type GoalSummary } from "@/components/goals/goals-view";
 import { prisma } from "@/lib/db";
@@ -102,7 +103,9 @@ export default async function MetasPage({ searchParams }: { searchParams: Promis
   });
 
   return (
-    <div className="space-y-4">
+    <>
+      <PageHeader title="Metas" />
+    <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-8">
       <GoalsView goals={list} competence={competence} extraCashCents={extraCashAvailableCents(month)} />
       <ExtraIncomeCard
         goal={
@@ -118,5 +121,6 @@ export default async function MetasPage({ searchParams }: { searchParams: Promis
         stats={stats}
       />
     </div>
+    </>
   );
 }

@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { createThirteenthAction, createVacationAction } from "@/server/vacation";
 
 const chip = (active: boolean) =>
-  cn("rounded-full border px-3 py-1.5 text-sm transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent");
+  cn("rounded-full border px-3 py-1.5 text-sm transition-colors", active ? "border-brand bg-brand font-semibold text-white" : "bg-background hover:bg-accent");
 
 export function VacationCard({ salaryCents }: { salaryCents: number | null }) {
   const router = useRouter();

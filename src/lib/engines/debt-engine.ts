@@ -1,4 +1,5 @@
 import { addMonths } from "../competence";
+import { invoiceDueDate } from "./card-engine";
 
 function monthIndex(competence: string): number {
   const [y, m] = competence.split("-").map(Number);
@@ -16,17 +17,7 @@ export function debtEndCompetence(startCompetence: string, totalInstallments: nu
   return addMonths(startCompetence, Math.max(0, totalInstallments - 1));
 }
 
-/**
- * O valor total da dívida é fixo: o nº de parcelas deriva dele. Parcelas já pagas contam pelo valor
- * da parcela; o que falta é dividido pelo valor da parcela, arredondando para cima.
- */
-export function derivedInstallments(totalCents: number, installmentCents: number, paidInstallments: number): number {
-  if (installmentCents <= 0) return Math.max(1, paidInstallments);
-  const left = Math.max(0, totalCents - paidInstallments * installmentCents);
-  return Math.max(1, paidInstallments + Math.ceil(left / installmentCents));
-}
-
-/** Valor da parcela n: todas iguais, exceto a última, que leva o resto para fechar o total. */
+/** Valor da parcela n. Hoje todas são iguais (total = parcela × nº de parcelas); dívidas antigas podem ter a última diferente. */
 export function installmentAmountFor(
   d: { totalAmountCents: number; installmentAmountCents: number; totalInstallments: number },
   n: number,
@@ -86,4 +77,34 @@ export function shouldProjectInstallment(d: {
   if (d.status !== "OPEN") return null;
   const n = installmentNumberFor(d.startCompetence, d.totalInstallments, competence);
   return n !== null && n > d.paidInstallments ? n : null;
+}
+
+export interface CardDebtDraft {
+  /** Número da parcela (1-based). */
+  n: number;
+  competence: string;
+  dueDate: string;
+  amountCents: number;
+}
+
+/**
+ * Dívida no cartão: todas as parcelas ainda não pagas são lançadas de uma vez na fatura de cada mês,
+ * para que o limite do cartão já reflita o valor parcelado. A 1ª parcela cai na competência de início;
+ * o vencimento de cada uma segue o fechamento e o vencimento do cartão.
+ */
+export function cardDebtDrafts(
+  d: { totalAmountCents: number; installmentAmountCents: number; totalInstallments: number; paidInstallments: number; startCompetence: string },
+  card: { closingDay: number; dueDay: number },
+): CardDebtDraft[] {
+  const drafts: CardDebtDraft[] = [];
+  for (let n = d.paidInstallments + 1; n <= d.totalInstallments; n++) {
+    const competence = addMonths(d.startCompetence, n - 1);
+    drafts.push({
+      n,
+      competence,
+      dueDate: invoiceDueDate(competence, card.closingDay, card.dueDay),
+      amountCents: installmentAmountFor(d, n),
+    });
+  }
+  return drafts;
 }

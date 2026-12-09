@@ -73,6 +73,10 @@ export function CategoriesManager({ categories }: { categories: CategoryRow[] })
 
   return (
     <div className="space-y-3">
+      <Button type="button" variant="outline" onClick={() => openForm()}>
+        <Plus className="h-4 w-4" /> Nova categoria
+      </Button>
+
       <ul className="divide-y">
         {categories.map((c) => (
           <li key={c.id} className="flex items-center gap-3 py-2.5">
@@ -95,10 +99,6 @@ export function CategoriesManager({ categories }: { categories: CategoryRow[] })
           </li>
         ))}
       </ul>
-
-      <Button type="button" variant="outline" onClick={() => openForm()}>
-        <Plus className="h-4 w-4" /> Nova categoria
-      </Button>
 
       <Modal
         open={formFor !== null}

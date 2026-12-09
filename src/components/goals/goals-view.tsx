@@ -1,5 +1,6 @@
 "use client";
 
+import { Ring } from "@/components/home/ring";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownToLine, ArrowUpFromLine, Pencil, Plus, Target, Trash2 } from "lucide-react";
@@ -121,10 +122,8 @@ export function GoalsView({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Metas financeiras</h1>
-          <p className="text-sm text-muted-foreground">
-            Guardado em metas: <strong>{formatBRL(totalSaved)}</strong>
-          </p>
+          <p className="text-sm text-muted-foreground">Guardado em metas</p>
+          <p className="text-2xl font-extrabold tracking-tight">{formatBRL(totalSaved)}</p>
         </div>
         <Button onClick={() => open({ kind: "form", goal: null })}>
           <Plus className="mr-1 h-4 w-4" /> Nova meta
@@ -142,16 +141,22 @@ export function GoalsView({
       <div className="grid gap-3 md:grid-cols-2">
         {goals.map((g) => (
           <Card key={g.id}>
-            <CardContent className="space-y-3 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Target className="h-4 w-4 text-primary" />
-                  <div>
-                    <div className="font-medium">{g.title}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {g.emergency ? "Reserva de emergência" : g.sinking ? "Fundo de provisão" : "Meta"}
-                      {g.completed && " · Concluída"}
-                    </div>
+            <CardContent className="space-y-4 p-5">
+              <div className="flex items-start gap-4">
+                <Ring pct={g.pct} size={76} color={g.completed ? "#2f6fde" : "#0f9f7e"} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-base font-extrabold leading-tight">{g.title}</div>
+                  {(g.emergency || g.sinking) && (
+                    <span className="mt-1 inline-block rounded-full bg-muted px-2 py-0.5 text-xs font-bold">
+                      {g.emergency ? "Reserva de emergência" : "Fundo de provisão"}
+                    </span>
+                  )}
+                  <div className={`mt-1 text-sm ${g.completed ? "font-semibold text-mint" : "text-muted-foreground"}`}>
+                    {g.completed
+                      ? "Concluída"
+                      : g.monthsLeft !== null
+                        ? `Conclui em ${competenceLabel(addMonths(competence, g.monthsLeft))} · ${g.monthsLeft} meses`
+                        : "Sem aporte mensal"}
                   </div>
                 </div>
                 {!g.sinking && <ActionMenu
@@ -171,35 +176,26 @@ export function GoalsView({
                 />}
               </div>
 
-              <div>
-                <div className="mb-1 flex justify-between text-sm">
-                  <span>{formatBRL(g.currentCents)}</span>
-                  <span className="text-muted-foreground">de {formatBRL(g.targetCents)}</span>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-muted-foreground">Guardado</p>
+                  <p className="text-base font-extrabold">{formatBRL(g.currentCents)}</p>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, g.pct)}%` }} />
+                <div>
+                  <p className="text-xs font-semibold text-muted-foreground">Alvo</p>
+                  <p className="text-base font-extrabold">{formatBRL(g.targetCents)}</p>
                 </div>
-                <div className="mt-1 flex justify-between text-xs text-muted-foreground">
-                  <span>{g.pct}%</span>
-                  <span>
-                    {g.completed
-                      ? "Meta atingida"
-                      : g.monthsLeft !== null
-                        ? `Faltam ${formatBRL(g.remainingCents)} · ~${competenceLabel(addMonths(competence, g.monthsLeft))}`
-                        : `Faltam ${formatBRL(g.remainingCents)} · sem aporte mensal`}
-                  </span>
+                <div>
+                  <p className="text-xs font-semibold text-muted-foreground">Por mês</p>
+                  <p className="text-base font-extrabold">{formatBRL(g.monthlyCents)}</p>
                 </div>
               </div>
 
-              {g.monthlyCents > 0 && (
-                <div className="text-xs text-muted-foreground">Aporte mensal planejado: {formatBRL(g.monthlyCents)}</div>
-              )}
-
-              <div className="flex gap-2">
-                <Button size="sm" onClick={() => open({ kind: "contribute", goal: g })}>
-                  <ArrowDownToLine className="mr-1 h-4 w-4" /> Aportar
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="dark" onClick={() => open({ kind: "contribute", goal: g })}>
+                  Aportar
                 </Button>
-                <Button size="sm" variant="outline" disabled={g.currentCents <= 0} onClick={() => open({ kind: "withdraw", goal: g })}>
+                <Button variant="outline" disabled={g.currentCents <= 0} onClick={() => open({ kind: "withdraw", goal: g })}>
                   <ArrowUpFromLine className="mr-1 h-4 w-4" /> Resgatar
                 </Button>
               </div>

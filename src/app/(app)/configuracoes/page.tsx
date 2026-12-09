@@ -2,6 +2,8 @@ import { CategoriesManager } from "@/components/settings/categories-manager";
 import { RulesManager } from "@/components/settings/rules-manager";
 import { VacationCard } from "@/components/settings/vacation-card";
 import { SettingsForm } from "@/components/settings/settings-form";
+import { SettingsTabs } from "@/components/settings/settings-tabs";
+import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
 import Link from "next/link";
@@ -28,9 +30,13 @@ export default async function ConfiguracoesPage() {
   if (!settings) return null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Configurações</h1>
+    <>
+      <PageHeader title="Configurações" />
+    <div className="mx-auto max-w-4xl space-y-4 p-4 md:p-8">
 
+      <SettingsTabs
+        recurring={
+          <>
       <Card>
         <CardHeader><CardTitle>Contas fixas e salário</CardTitle></CardHeader>
         <CardContent>
@@ -55,6 +61,19 @@ export default async function ConfiguracoesPage() {
         </CardContent>
       </Card>
 
+          </>
+        }
+        categories={
+          <>
+      <Card>
+        <CardHeader><CardTitle>Categorias e tetos</CardTitle></CardHeader>
+        <CardContent><CategoriesManager categories={categories} /></CardContent>
+      </Card>
+
+          </>
+        }
+        profile={
+          <>
       <Card>
         <CardHeader><CardTitle>Férias e 13º</CardTitle></CardHeader>
         <CardContent><VacationCard salaryCents={salaryRule?.amountCents ?? null} /></CardContent>
@@ -77,11 +96,6 @@ export default async function ConfiguracoesPage() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Categorias e tetos</CardTitle></CardHeader>
-        <CardContent><CategoriesManager categories={categories} /></CardContent>
-      </Card>
-
-      <Card>
         <CardHeader><CardTitle>Parâmetros</CardTitle></CardHeader>
         <CardContent>
           <SettingsForm
@@ -91,6 +105,10 @@ export default async function ConfiguracoesPage() {
           />
         </CardContent>
       </Card>
+          </>
+        }
+      />
     </div>
+    </>
   );
 }

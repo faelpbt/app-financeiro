@@ -134,23 +134,26 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
   }
 
   const chip = (active: boolean) =>
-    cn("rounded-full border px-3 py-1.5 text-sm transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent");
+    cn("rounded-full border px-3 py-1.5 text-sm transition-colors", active ? "border-brand bg-brand font-semibold text-white" : "bg-background hover:bg-accent");
 
   return (
     <div className="space-y-3">
+      <Button type="button" variant="outline" onClick={() => openForm()}>
+        <Plus className="h-4 w-4" /> Nova conta fixa
+      </Button>
       {rules.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma conta fixa cadastrada.</p>}
       <ul className="divide-y">
         {rules.map((r) => (
           <li key={r.id} className={cn("flex items-center gap-3 py-2.5", !r.active && "opacity-60")}>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{r.title}{!r.active && " (pausada)"}</p>
+              <p className="truncate text-sm font-bold">{r.title}{!r.active && " (pausada)"}</p>
               <p className="text-xs text-muted-foreground">
                 {r.frequency === "ANNUAL"
                   ? `Anual · vence em ${MONTH_NAMES[(r.referenceMonth ?? 1) - 1]}, dia ${r.dayOfMonth} · provisão ${formatBRL(monthlyProvisionCents(r.amountCents))}/mês · fundo ${formatBRL(r.fundCents)}`
                   : `Todo dia ${r.dayOfMonth} · ${r.type === "INCOME" ? "Receita" : categories.find((c) => c.id === r.categoryId)?.name ?? "Sem categoria"}`}
               </p>
             </div>
-            <p className={cn("text-sm font-semibold", r.type === "INCOME" && "text-primary")}>{formatBRL(r.amountCents)}</p>
+            <p className={cn("text-sm font-extrabold", r.type === "INCOME" && "text-mint")}>{formatBRL(r.amountCents)}</p>
             <ActionMenu
               label={`Ações de ${r.title}`}
               items={[
@@ -166,9 +169,6 @@ export function RulesManager({ rules, categories }: { rules: RuleRow[]; categori
       </ul>
 
       {error && !confirm && <p className="text-sm text-destructive">{error}</p>}
-      <Button type="button" variant="outline" onClick={() => openForm()}>
-        <Plus className="h-4 w-4" /> Nova conta fixa
-      </Button>
 
       <Modal
         open={formFor !== null}

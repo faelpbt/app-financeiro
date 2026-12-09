@@ -10,7 +10,9 @@ import { cn } from "@/lib/utils";
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
 /** Seletor de competência (?m=YYYY-MM): setas para mês a mês e um painel para pular direto de ano e mês. */
-export function MonthNav({ competence, basePath }: { competence: string; basePath: string }) {
+export function MonthNav({ competence, basePath, tone = "light" }: { competence: string; basePath: string; tone?: "light" | "dark" }) {
+  const dark = tone === "dark";
+  const hoverCls = dark ? "hover:bg-white/10" : "hover:bg-accent";
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(Number(competence.slice(0, 4)));
@@ -44,7 +46,7 @@ export function MonthNav({ competence, basePath }: { competence: string; basePat
 
   return (
     <div className="relative flex items-center gap-1" ref={boxRef}>
-      <Link href={href(addMonths(competence, -1))} aria-label="Mês anterior" className="rounded-md p-2 hover:bg-accent">
+      <Link href={href(addMonths(competence, -1))} aria-label="Mês anterior" className={cn("rounded-xl p-2", hoverCls)}>
         <ChevronLeft className="h-5 w-5" />
       </Link>
       <button
@@ -55,12 +57,12 @@ export function MonthNav({ competence, basePath }: { competence: string; basePat
         }}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="flex min-w-40 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 py-1.5 text-sm font-medium hover:border-border hover:bg-accent"
+        className={cn("flex min-w-40 items-center justify-center gap-1.5 rounded-xl border border-transparent px-2 py-1.5 text-sm font-bold", dark ? "hover:bg-white/10" : "hover:border-border hover:bg-accent")}
       >
         {label}
-        <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+        <ChevronDown className={cn("h-4 w-4 opacity-70 transition-transform", open && "rotate-180")} />
       </button>
-      <Link href={href(addMonths(competence, 1))} aria-label="Próximo mês" className="rounded-md p-2 hover:bg-accent">
+      <Link href={href(addMonths(competence, 1))} aria-label="Próximo mês" className={cn("rounded-xl p-2", hoverCls)}>
         <ChevronRight className="h-5 w-5" />
       </Link>
 
@@ -68,7 +70,7 @@ export function MonthNav({ competence, basePath }: { competence: string; basePat
         <div
           role="dialog"
           aria-label="Escolher mês e ano"
-          className="absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border bg-card p-3 shadow-lg"
+          className="absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border bg-card p-3 text-foreground shadow-lg"
         >
           <div className="mb-2 flex items-center justify-between">
             <button type="button" aria-label="Ano anterior" onClick={() => setYear((y) => y - 1)} className="rounded-md p-1.5 hover:bg-accent">
@@ -91,7 +93,7 @@ export function MonthNav({ competence, basePath }: { competence: string; basePat
                   onClick={() => pick(m)}
                   className={cn(
                     "rounded-md border px-2 py-2 text-sm transition-colors",
-                    isSelected ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent",
+                    isSelected ? "border-brand bg-brand font-semibold text-white" : "bg-background hover:bg-accent",
                     !isSelected && isToday && "border-primary text-primary",
                   )}
                 >

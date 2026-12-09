@@ -1,18 +1,17 @@
 "use client";
 
+import { Donut } from "@/components/home/donut";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, HandCoins, Pencil, Plus, Trash2 } from "lucide-react";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { ConfirmDialog } from "@/components/ui/modal";
 import { competenceLabel } from "@/lib/competence";
-import { derivedInstallments } from "@/lib/engines/debt-engine";
-import { formatBRL, parseBRLToCents } from "@/lib/money";
-import { createDebtAction, deleteDebtAction, payNextInstallmentAction, updateDebtAction } from "@/server/debts";
+import { formatBRL } from "@/lib/money";
+import { DebtForm } from "@/components/debts/debt-form";
+import { deleteDebtAction, payNextInstallmentAction } from "@/server/debts";
 
 export interface DebtSummary {
   id: string;
@@ -33,7 +32,29 @@ export interface DebtSummary {
   /** Situação da parcela da competência vigente (null = sem parcela neste mês). */
   monthStatus: "PENDING" | "PAID" | null;
   monthAmountCents: number;
+  paymentMethod: "BOLETO" | "PIX" | "CREDIT_CARD";
+  cardId: string | null;
+  cardName: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  downPaymentCents: number;
 }
+
+export interface DebtCategoryOption {
+  id: string;
+  name: string;
+  group: "NEEDS" | "LIFESTYLE" | "GOALS";
+}
+
+export interface DebtCardOption {
+  id: string;
+  name: string;
+  /** Limite real disponível hoje (já considera as parcelas pendentes). */
+  availableCents: number;
+  closingDay: number;
+  dueDay: number;
+}
+
 
 type Dialog =
   | { kind: "form"; debt: DebtSummary | null }
@@ -41,32 +62,14 @@ type Dialog =
   | { kind: "delete"; debt: DebtSummary }
   | null;
 
-const centsToInput = (c: number) => (c / 100).toFixed(2).replace(".", ",");
-
-export function DebtsView({ debts, competence }: { debts: DebtSummary[]; competence: string }) {
+export function DebtsView({ debts, competence, cards, categories }: { debts: DebtSummary[]; competence: string; cards: DebtCardOption[]; categories: DebtCategoryOption[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [creditor, setCreditor] = useState("");
-  const [total, setTotal] = useState("");
-  const [installment, setInstallment] = useState("");
-  const [paid, setPaid] = useState("0");
-  const [dueDay, setDueDay] = useState("");
-  const [startMonth, setStartMonth] = useState(competence);
-
   function open(d: Dialog) {
     setError(null);
-    if (d?.kind === "form") {
-      const x = d.debt;
-      setCreditor(x?.creditor ?? "");
-      setTotal(x ? centsToInput(x.totalCents) : "");
-      setInstallment(x ? centsToInput(x.installmentCents) : "");
-      setPaid(x ? String(x.paidInstallments) : "0");
-      setDueDay(x ? String(x.dueDay) : "");
-      setStartMonth(x?.startCompetence ?? competence);
-    }
     setDialog(d);
   }
 
@@ -80,30 +83,6 @@ export function DebtsView({ debts, competence }: { debts: DebtSummary[]; compete
     });
   }
 
-  function submitForm() {
-    const t = parseBRLToCents(total);
-    const i = parseBRLToCents(installment);
-    if (t === null || i === null) return setError("Valor inválido.");
-    const input = {
-      creditor,
-      totalCents: t,
-      installmentCents: i,
-      paidInstallments: Number(paid || 0),
-      dueDay: Number(dueDay),
-      startCompetence: startMonth,
-    };
-    if (!Number.isInteger(input.paidInstallments) || !Number.isInteger(input.dueDay)) {
-      return setError("Informe números inteiros em parcelas pagas e dia de vencimento.");
-    }
-    const d = dialog?.kind === "form" ? dialog.debt : null;
-    run(() => (d ? updateDebtAction(d.id, input) : createDebtAction(input)));
-  }
-
-  const tCents = parseBRLToCents(total || "0");
-  const iCents = parseBRLToCents(installment || "0");
-  const previewCount =
-    tCents && iCents && tCents > 0 && iCents > 0 ? derivedInstallments(tCents, iCents, Math.max(0, Number(paid) || 0)) : null;
-
   const open_ = debts.filter((d) => !d.completed);
   const owed = open_.reduce((s, d) => s + d.remainingCents, 0);
   const monthDue = open_.filter((d) => d.monthStatus === "PENDING").reduce((s, d) => s + d.monthAmountCents, 0);
@@ -112,15 +91,38 @@ export function DebtsView({ debts, competence }: { debts: DebtSummary[]; compete
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Dívidas e acordos</h1>
-          <p className="text-sm text-muted-foreground">
-            Saldo a pagar: <strong>{formatBRL(owed)}</strong> · parcelas pendentes do mês: <strong>{formatBRL(monthDue)}</strong>
-          </p>
+          <p className="text-sm text-muted-foreground">Saldo a pagar</p>
+          <p className="text-2xl font-extrabold tracking-tight">{formatBRL(owed)}</p>
+          <p className="text-sm text-muted-foreground">parcelas pendentes do mês: <strong>{formatBRL(monthDue)}</strong></p>
         </div>
         <Button onClick={() => open({ kind: "form", debt: null })}>
           <Plus className="mr-1 h-4 w-4" /> Nova dívida
         </Button>
       </div>
+
+      {open_.length > 0 && (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-5 p-5 sm:flex-row">
+            <Donut
+              segments={[
+                { value: owed, color: "#e0483b" },
+                { value: Math.max(0, open_.reduce((s, d) => s + d.totalCents, 0) - owed), color: "#0f9f7e" },
+              ]}
+              size={130}
+            >
+              <div>
+                <p className="text-lg font-extrabold leading-tight">{formatBRL(owed).replace(/,\d\d$/, "")}</p>
+                <p className="text-xs text-muted-foreground">a quitar</p>
+              </div>
+            </Donut>
+            <div className="w-full space-y-2 text-sm">
+              <div className="flex justify-between"><span className="inline-flex items-center gap-1.5 font-semibold"><span className="size-2.5 rounded-full bg-coral" />Saldo devedor</span><strong>{formatBRL(owed)}</strong></div>
+              <div className="flex justify-between"><span className="inline-flex items-center gap-1.5 font-semibold"><span className="size-2.5 rounded-full bg-mint" />Já pago</span><strong>{formatBRL(Math.max(0, open_.reduce((s, d) => s + d.totalCents, 0) - owed))}</strong></div>
+              <div className="flex justify-between text-muted-foreground"><span className="font-semibold">Acordos abertos</span><strong className="text-foreground">{open_.length}</strong></div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {debts.length === 0 && (
         <Card>
@@ -136,11 +138,13 @@ export function DebtsView({ debts, competence }: { debts: DebtSummary[]; compete
             <CardContent className="space-y-3 p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <HandCoins className="h-4 w-4 text-primary" />
+                  
                   <div>
-                    <div className="font-medium">{d.creditor}</div>
+                    <div className="text-base font-extrabold">{d.creditor}</div>
                     <div className="text-xs text-muted-foreground">
-                      {d.completed ? "Quitada" : `Vence todo dia ${d.dueDay}`} · {formatBRL(d.installmentCents)} por parcela
+                      {d.paymentMethod === "CREDIT_CARD" ? `Cartão ${d.cardName ?? ""}`.trim() : d.paymentMethod === "PIX" ? "PIX" : "Boleto"}
+                      {d.categoryName ? ` · ${d.categoryName}` : ""} ·{" "}
+                      {d.completed ? "Quitada" : d.paymentMethod === "CREDIT_CARD" ? "na fatura" : `vence todo dia ${d.dueDay}`} · {formatBRL(d.installmentCents)} por parcela
                       {d.lastInstallmentCents !== d.installmentCents && ` (última ${formatBRL(d.lastInstallmentCents)})`}
                     </div>
                   </div>
@@ -153,22 +157,34 @@ export function DebtsView({ debts, competence }: { debts: DebtSummary[]; compete
                 />
               </div>
 
-              <div>
-                <div className="mb-1 flex justify-between text-sm">
-                  <span>
-                    {d.paidInstallments} de {d.totalInstallments} parcelas pagas
-                  </span>
-                  <span className="text-muted-foreground">{d.pct}%</span>
+              <div className="space-y-2">
+                <div className="flex gap-1">
+                  {Array.from({ length: Math.min(d.totalInstallments, 24) }, (_, i) => (
+                    <span
+                      key={i}
+                      className={`h-2 flex-1 rounded-full ${i < Math.round((d.paidInstallments / d.totalInstallments) * Math.min(d.totalInstallments, 24)) ? "bg-mint" : "bg-muted"}`}
+                    />
+                  ))}
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${d.pct}%` }} />
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground">Parcela</p>
+                    <p className="text-base font-extrabold">{formatBRL(d.installmentCents)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground">Falta</p>
+                    <p className="text-base font-extrabold">{formatBRL(d.remainingCents)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground">Início → fim</p>
+                    <p className="text-sm font-extrabold">{competenceLabel(d.startCompetence)} → {competenceLabel(d.endCompetence)}</p>
+                  </div>
                 </div>
-                <div className="mt-1 flex justify-between text-xs text-muted-foreground">
-                  <span>
-                    {d.completed ? "Nada a pagar" : `Faltam ${d.remainingInstallments} · ${formatBRL(d.remainingCents)}`}
-                  </span>
-                  <span>Término: {competenceLabel(d.endCompetence)}</span>
-                </div>
+                <p className="text-xs text-muted-foreground">
+                  Já pago <strong className="text-foreground">{formatBRL(d.totalCents - d.remainingCents + d.downPaymentCents)}</strong>
+                  {d.downPaymentCents > 0 && <> (entrada de {formatBRL(d.downPaymentCents)} em dinheiro + {d.paidInstallments} de {d.totalInstallments} parcelas)</>}
+                  {d.downPaymentCents === 0 && <> ({d.paidInstallments} de {d.totalInstallments} parcelas)</>}
+                </p>
               </div>
 
               {!d.completed && (
@@ -180,7 +196,7 @@ export function DebtsView({ debts, competence }: { debts: DebtSummary[]; compete
                         ? "Parcela deste mês pendente"
                         : "Sem parcela neste mês"}
                   </span>
-                  <Button size="sm" onClick={() => open({ kind: "pay", debt: d })}>
+                  <Button variant="dark" onClick={() => open({ kind: "pay", debt: d })}>
                     <CheckCircle2 className="mr-1 h-4 w-4" /> Quitar parcela
                   </Button>
                 </div>
@@ -190,53 +206,17 @@ export function DebtsView({ debts, competence }: { debts: DebtSummary[]; compete
         ))}
       </div>
 
-      <Modal
+      <DebtForm
         open={dialog?.kind === "form"}
+        debt={dialog?.kind === "form" ? dialog.debt : null}
+        cards={cards}
+        categories={categories}
         onClose={() => setDialog(null)}
-        title={dialog?.kind === "form" && dialog.debt ? "Editar dívida" : "Nova dívida"}
-        description="As parcelas pendentes são refeitas com os novos dados."
-        footer={
-          <Button onClick={submitForm} disabled={pending}>
-            Salvar
-          </Button>
-        }
-      >
-        <div className="space-y-3">
-          <div>
-            <Label>Credor</Label>
-            <Input value={creditor} onChange={(e) => setCreditor(e.target.value)} placeholder="Ex.: Banco X, Loja Y" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>Valor total (R$)</Label>
-              <Input inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} placeholder="0,00" />
-            </div>
-            <div>
-              <Label>Valor da parcela (R$)</Label>
-              <Input inputMode="decimal" value={installment} onChange={(e) => setInstallment(e.target.value)} placeholder="0,00" />
-            </div>
-            <div>
-              <Label>Já pagas</Label>
-              <Input inputMode="numeric" value={paid} onChange={(e) => setPaid(e.target.value)} />
-            </div>
-            <div>
-              <Label>Dia de vencimento</Label>
-              <Input inputMode="numeric" value={dueDay} onChange={(e) => setDueDay(e.target.value)} placeholder="1 a 31" />
-            </div>
-            <div>
-              <Label>Mês da 1ª parcela</Label>
-              <Input type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} />
-            </div>
-          </div>
-          {previewCount !== null && (
-            <p className="text-xs text-muted-foreground">
-              O valor total é fixo: {previewCount} parcela{previewCount === 1 ? "" : "s"} no total. Mudar a parcela ou o total
-              recalcula a quantidade; a última parcela leva o resto.
-            </p>
-          )}
-          {error && <p className="text-sm text-destructive">{error}</p>}
-        </div>
-      </Modal>
+        onSaved={() => {
+          setDialog(null);
+          router.refresh();
+        }}
+      />
 
       <ConfirmDialog
         open={dialog?.kind === "pay"}

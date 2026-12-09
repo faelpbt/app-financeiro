@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { LogOut, Wallet } from "lucide-react";
 import { signOut } from "@/app/actions/auth";
-import { BottomNav, SideNav, TopShortcuts } from "@/components/app-nav";
+import { BottomNav, SideNav } from "@/components/app-nav";
 import { QuickAdd } from "@/components/quick-add";
 import { Button } from "@/components/ui/button";
 import { prisma } from "@/lib/db";
@@ -32,35 +32,27 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen md:flex">
-      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r bg-card p-4 md:flex">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col justify-between border-r bg-card p-4 md:flex">
         <div className="space-y-6">
-          <div className="px-3 text-lg font-semibold text-primary">Finanças</div>
+          <div className="flex items-center gap-3 px-2 pt-1">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-white">
+              <Wallet className="h-5 w-5" />
+            </span>
+            <span className="text-base font-extrabold leading-tight tracking-tight">Finanças<br />Pessoais</span>
+          </div>
           <SideNav />
         </div>
-        <div className="space-y-2 px-1">
-          <p className="truncate px-2 text-xs text-muted-foreground">{user.email}</p>
+        <div className="space-y-2 border-t px-1 pt-3">
+          <p className="truncate px-2 text-sm font-semibold">{user.email}</p>
           <form action={signOut}>
-            <Button type="submit" variant="ghost" size="sm" className="w-full justify-start">
+            <Button type="submit" variant="ghost" size="sm" className="w-full justify-start text-muted-foreground">
               <LogOut className="h-4 w-4" /> Sair
             </Button>
           </form>
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b bg-card px-4 py-3 md:hidden">
-          <span className="font-semibold text-primary">Finanças</span>
-          <div className="flex items-center gap-1">
-            <TopShortcuts />
-            <form action={signOut}>
-              <Button type="submit" variant="ghost" size="icon" aria-label="Sair">
-                <LogOut className="h-5 w-5" />
-              </Button>
-            </form>
-          </div>
-        </header>
-        <main className="flex-1 p-4 pb-24 md:p-8 md:pb-8">{children}</main>
-      </div>
+      <main className="min-w-0 flex-1 pb-24 md:pb-8">{children}</main>
 
       <BottomNav />
       <QuickAdd categories={categories} cards={cards} goals={goals} />

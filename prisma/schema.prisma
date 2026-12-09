@@ -90,6 +90,7 @@ model Category {
 
   recurringRules RecurringRule[]
   transactions   Transaction[]
+  debts          Debt[]
 
   @@index([userId])
   @@map("categories")
@@ -105,6 +106,7 @@ model CreditCard {
   active     Boolean @default(true)
 
   transactions Transaction[]
+  debts        Debt[]
 
   @@index([userId])
   @@map("credit_cards")
@@ -154,6 +156,14 @@ model FinancialGoal {
   @@map("financial_goals")
 }
 
+enum DebtPaymentMethod {
+  BOLETO
+  CREDIT_CARD
+  PIX
+
+  @@map("debt_payment_method")
+}
+
 model Debt {
   id                     String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId                 String     @map("user_id") @db.Uuid
@@ -165,7 +175,15 @@ model Debt {
   dueDay                 Int        @map("due_day") @db.SmallInt
   startCompetence        String     @map("start_competence") @db.Char(7)
   status                 DebtStatus @default(OPEN)
+  paymentMethod          DebtPaymentMethod @default(BOLETO) @map("payment_method")
+  cardId                 String?    @map("card_id") @db.Uuid
+  /** Entrada paga em dinheiro; o valor total da dívida é só o que foi parcelado. */
+  downPaymentCents       Int        @default(0) @map("down_payment_cents")
+  /// Categoria da compra/dívida: define o grupo 50/30/20 das parcelas e alimenta o painel.
+  categoryId             String?    @map("category_id") @db.Uuid
 
+  card         CreditCard?   @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   transactions Transaction[]
 
   @@index([userId])

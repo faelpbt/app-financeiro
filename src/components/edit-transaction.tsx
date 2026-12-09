@@ -30,7 +30,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       onClick={onClick}
       className={cn(
         "rounded-full border px-3 py-1.5 text-sm transition-colors",
-        active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent",
+        active ? "border-brand bg-brand font-semibold text-white" : "bg-background hover:bg-accent",
       )}
     >
       {children}
@@ -88,7 +88,7 @@ export function EditTransactionSheet({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 duration-200 animate-in fade-in md:items-center" onClick={onClose}>
       <div
         className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl bg-card p-5 md:rounded-2xl"
         onClick={(e) => e.stopPropagation()}

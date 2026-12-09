@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { todayBelem, toDbDate } from "@/lib/competence";
 import { buildCardPurchase, invoiceCompetence } from "@/lib/engines/card-engine";
 import { requireUserId } from "@/server/auth";
+import { applyDebtDelta } from "@/server/debts-core";
 import { strictCeilingError } from "@/server/ceiling";
 import type { ActionResult } from "@/server/transactions";
 
@@ -195,9 +196,17 @@ export async function setInvoicePaidAction(cardId: string, competence: string, p
   if (!/^\d{4}-\d{2}$/.test(competence)) return { ok: false, error: "Competência inválida." };
   const card = await prisma.creditCard.findFirst({ where: { id: cardId, userId } });
   if (!card) return { ok: false, error: "Cartão não encontrado." };
-  await prisma.transaction.updateMany({
-    where: { userId, cardId, competence },
-    data: { status: paid ? "PAID" : "PENDING" },
+  await prisma.$transaction(async (db) => {
+    // RN05: parcelas de dívidas na fatura mudam o contador de parcelas pagas junto com o status.
+    const changing = await db.transaction.findMany({
+      where: { userId, cardId, competence, debtId: { not: null }, status: paid ? "PENDING" : "PAID" },
+      select: { debtId: true },
+    });
+    await db.transaction.updateMany({
+      where: { userId, cardId, competence },
+      data: { status: paid ? "PAID" : "PENDING" },
+    });
+    for (const t of changing) await applyDebtDelta(db, t.debtId as string, paid ? 1 : -1);
   });
   refresh();
   return { ok: true };

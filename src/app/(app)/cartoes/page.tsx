@@ -1,5 +1,6 @@
 import { CardsView, type CardSummary } from "@/components/cards/cards-view";
 import { InstallmentPlanner } from "@/components/forecast/installment-planner";
+import { PageHeader } from "@/components/page-header";
 import { MonthNav } from "@/components/month-nav";
 import { Card, CardContent } from "@/components/ui/card";
 import { prisma } from "@/lib/db";
@@ -62,9 +63,10 @@ export default async function CartoesPage({ searchParams }: { searchParams: Prom
   });
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <>
+      <PageHeader title="Cartões" />
+    <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Cartões e faturas</h1>
         <MonthNav competence={competence} basePath="/cartoes" />
       </div>
 
@@ -82,5 +84,6 @@ export default async function CartoesPage({ searchParams }: { searchParams: Prom
 
       <InstallmentPlanner input={plannerInput} />
     </div>
+    </>
   );
 }

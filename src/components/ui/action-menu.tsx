@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -15,11 +16,25 @@ export interface MenuItem {
 export function ActionMenu({ items, label = "Ações", light }: { items: MenuItem[]; label?: string; light?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (ref.current && !ref.current.contains(t) && !menuRef.current?.contains(t)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", onDown);
@@ -37,13 +52,23 @@ export function ActionMenu({ items, label = "Ações", light }: { items: MenuIte
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(window.innerWidth - 216, r.right - 208)) });
+          setOpen(!open);
+        }}
         className={cn("flex h-9 w-9 items-center justify-center rounded-full transition-colors", light ? "hover:bg-white/20" : "text-muted-foreground hover:bg-accent")}
       >
         <MoreVertical className="h-5 w-5" />
       </button>
-      {open && (
-        <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border bg-card p-1 text-card-foreground shadow-lg">
+      {open &&
+        createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          style={{ position: "fixed", top: pos.top, left: pos.left }}
+          className="z-50 w-52 rounded-lg border bg-card p-1 text-card-foreground shadow-lg duration-150 animate-in fade-in zoom-in-95"
+        >
           {items.map((item) => (
             <button
               key={item.label}
@@ -62,7 +87,8 @@ export function ActionMenu({ items, label = "Ações", light }: { items: MenuIte
               {item.label}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
