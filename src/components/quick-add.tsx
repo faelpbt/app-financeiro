@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, X } from "lucide-react";
+import { Camera, Loader2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Modal } from "@/components/ui/modal";
+import { RECEIPT_ACCEPT, validateReceiptFile } from "@/lib/receipt";
+import { grantReceiptConsentAction, readReceiptAction } from "@/server/receipt";
 import { todayBelem } from "@/lib/competence";
 import { buildCardPurchase, invoiceCompetence } from "@/lib/engines/card-engine";
 import { competenceLabel } from "@/lib/competence";
@@ -55,7 +58,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 }
 
 /** Botão flutuante (FAB) + lançamento rápido: valor, categoria e pagamento (RF03). */
-export function QuickAdd({ categories, cards = [], goals = [] }: { categories: CategoryOption[]; cards?: CardOption[]; goals?: GoalOption[] }) {
+export function QuickAdd({ categories, cards = [], goals = [], receiptConsent = false }: { categories: CategoryOption[]; cards?: CardOption[]; goals?: GoalOption[]; receiptConsent?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -77,6 +80,50 @@ export function QuickAdd({ categories, cards = [], goals = [] }: { categories: C
   const [directGoalId, setDirectGoalId] = useState<string | null>(null);
   const [directAmount, setDirectAmount] = useState("");
 
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [consent, setConsent] = useState(receiptConsent);
+  const [askConsent, setAskConsent] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  function pickReceipt() {
+    setError(null);
+    if (!consent) return setAskConsent(true);
+    fileRef.current?.click();
+  }
+
+  async function acceptConsent() {
+    const res = await grantReceiptConsentAction();
+    if (!res.ok) return setError(res.error);
+    setConsent(true);
+    setAskConsent(false);
+    fileRef.current?.click();
+  }
+
+  async function onReceiptFile(file: File | undefined) {
+    if (!file) return;
+    const invalid = validateReceiptFile(file);
+    if (invalid) return setError(invalid);
+    setError(null);
+    setNotice(null);
+    setReading(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await readReceiptAction(fd).catch(() => null);
+    setReading(false);
+    if (!res) return setError("Não consegui ler o comprovante. Preencha os dados manualmente.");
+    if (!res.ok) return setError(res.error);
+    const d = res.data;
+    setType("EXPENSE");
+    if (d.amountCents) setAmount((d.amountCents / 100).toFixed(2).replace(".", ","));
+    if (d.merchant) setTitle(d.merchant);
+    if (d.date) setDate(d.date);
+    if (d.method && (d.method !== "CREDIT_CARD" || cards.length > 0)) setMethod(d.method);
+    if (d.categoryId && categories.some((c) => c.id === d.categoryId)) setCategoryId(d.categoryId);
+    setShowMore(true);
+    setNotice("Dados lidos do comprovante. Confira tudo antes de salvar.");
+  }
+
   const expenseCategories = categories.filter((c) => c.defaultBudgetGroup !== "TITHE");
 
   function openSheet() {
@@ -95,6 +142,7 @@ export function QuickAdd({ categories, cards = [], goals = [] }: { categories: C
     setShowMore(false);
     setDirectGoalId(null);
     setDirectAmount("");
+    setNotice(null);
   }
 
   function save() {
@@ -166,6 +214,21 @@ export function QuickAdd({ categories, cards = [], goals = [] }: { categories: C
         <Plus className="h-6 w-6" />
       </button>
 
+      <Modal
+        open={askConsent}
+        onClose={() => setAskConsent(false)}
+        title="Enviar comprovante para leitura?"
+        description="Para ler o comprovante, a imagem ou o PDF é enviado à Gemini API (Google) e processado só em memória. O app não guarda o arquivo."
+        footer={
+          <>
+            <Button type="button" variant="outline" onClick={() => setAskConsent(false)}>Agora não</Button>
+            <Button type="button" onClick={() => void acceptConsent()}>Autorizar e escolher arquivo</Button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted-foreground">Você confere os dados antes de salvar. Se a leitura falhar, é só preencher manualmente.</p>
+      </Modal>
+
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 duration-200 animate-in fade-in md:items-center" onClick={() => setOpen(false)}>
           <div
@@ -181,6 +244,17 @@ export function QuickAdd({ categories, cards = [], goals = [] }: { categories: C
                 <X className="h-5 w-5" />
               </button>
             </div>
+
+            {type === "EXPENSE" && (
+              <>
+                <input ref={fileRef} type="file" accept={RECEIPT_ACCEPT} className="hidden" onChange={(e) => { void onReceiptFile(e.target.files?.[0]); e.target.value = ""; }} />
+                <Button type="button" variant="outline" className="w-full" onClick={pickReceipt} disabled={reading}>
+                  {reading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+                  {reading ? "Lendo comprovante..." : "Ler comprovante (foto ou PDF)"}
+                </Button>
+                {notice && <p className="rounded-lg border border-mint/50 bg-mint/10 px-3 py-2 text-sm">{notice}</p>}
+              </>
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor="qa-amount">Valor</Label>

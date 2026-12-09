@@ -1,6 +1,7 @@
 import { CategoriesManager } from "@/components/settings/categories-manager";
 import { RulesManager } from "@/components/settings/rules-manager";
 import { VacationCard } from "@/components/settings/vacation-card";
+import { AccountCard } from "@/components/settings/account-card";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { SettingsTabs } from "@/components/settings/settings-tabs";
 import { PageHeader } from "@/components/page-header";
@@ -105,6 +106,8 @@ export default async function ConfiguracoesPage() {
           />
         </CardContent>
       </Card>
+
+      <AccountCard />
           </>
         }
       />

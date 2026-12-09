@@ -210,6 +210,7 @@ model UserSettings {
   minSafetyMarginCents        Int      @default(0) @map("min_safety_margin_cents")
   minEmergencyMonths          Int      @default(3) @map("min_emergency_months") @db.SmallInt
   maxInstallmentCommitmentPct Int      @default(30) @map("max_installment_commitment_pct") @db.SmallInt
+  receiptConsentAt            DateTime? @map("receipt_consent_at") @db.Timestamptz()
   updatedAt                   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   @@map("user_settings")
