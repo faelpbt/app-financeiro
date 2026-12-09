@@ -21,4 +21,6 @@ npm run db:rls
 npm run dev
 ```
 
+Publicação (Supabase Cloud + Vercel): veja `DEPLOY.md`.
+
 Testes: `npm test` — checagem de tipos: `npm run typecheck`.
